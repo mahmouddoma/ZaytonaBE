@@ -1,0 +1,156 @@
+{
+  "Version": 1,
+  "WorkspaceRootPath": "C:\\Users\\PC\\Desktop\\Zytonaa.Backend\\",
+  "Documents": [
+    {
+      "AbsoluteMoniker": "D:0:0:{C69C1650-D983-D19F-CD5B-FE010D3EAA15}|src\\Zytonaa.Api\\Zytonaa.Api.csproj|c:\\users\\pc\\desktop\\zytonaa.backend\\src\\zytonaa.api\\frontend_api_documentation_ar.md||{EFC0BB08-EA7D-40C6-A696-C870411A895B}",
+      "RelativeMoniker": "D:0:0:{C69C1650-D983-D19F-CD5B-FE010D3EAA15}|src\\Zytonaa.Api\\Zytonaa.Api.csproj|solutionrelative:src\\zytonaa.api\\frontend_api_documentation_ar.md||{EFC0BB08-EA7D-40C6-A696-C870411A895B}"
+    },
+    {
+      "AbsoluteMoniker": "D:0:0:{C69C1650-D983-D19F-CD5B-FE010D3EAA15}|src\\Zytonaa.Api\\Zytonaa.Api.csproj|c:\\users\\pc\\desktop\\zytonaa.backend\\src\\zytonaa.api\\quick_start_guide_ar.md||{EFC0BB08-EA7D-40C6-A696-C870411A895B}",
+      "RelativeMoniker": "D:0:0:{C69C1650-D983-D19F-CD5B-FE010D3EAA15}|src\\Zytonaa.Api\\Zytonaa.Api.csproj|solutionrelative:src\\zytonaa.api\\quick_start_guide_ar.md||{EFC0BB08-EA7D-40C6-A696-C870411A895B}"
+    },
+    {
+      "AbsoluteMoniker": "D:0:0:{C69C1650-D983-D19F-CD5B-FE010D3EAA15}|src\\Zytonaa.Api\\Zytonaa.Api.csproj|c:\\users\\pc\\desktop\\zytonaa.backend\\src\\zytonaa.api\\summary.md||{EFC0BB08-EA7D-40C6-A696-C870411A895B}",
+      "RelativeMoniker": "D:0:0:{C69C1650-D983-D19F-CD5B-FE010D3EAA15}|src\\Zytonaa.Api\\Zytonaa.Api.csproj|solutionrelative:src\\zytonaa.api\\summary.md||{EFC0BB08-EA7D-40C6-A696-C870411A895B}"
+    },
+    {
+      "AbsoluteMoniker": "D:0:0:{C69C1650-D983-D19F-CD5B-FE010D3EAA15}|src\\Zytonaa.Api\\Zytonaa.Api.csproj|c:\\users\\pc\\desktop\\zytonaa.backend\\src\\zytonaa.api\\readme_frontend.md||{EFC0BB08-EA7D-40C6-A696-C870411A895B}",
+      "RelativeMoniker": "D:0:0:{C69C1650-D983-D19F-CD5B-FE010D3EAA15}|src\\Zytonaa.Api\\Zytonaa.Api.csproj|solutionrelative:src\\zytonaa.api\\readme_frontend.md||{EFC0BB08-EA7D-40C6-A696-C870411A895B}"
+    },
+    {
+      "AbsoluteMoniker": "D:0:0:{C69C1650-D983-D19F-CD5B-FE010D3EAA15}|src\\Zytonaa.Api\\Zytonaa.Api.csproj|c:\\users\\pc\\desktop\\zytonaa.backend\\src\\zytonaa.api\\typescript_types_guide.md||{EFC0BB08-EA7D-40C6-A696-C870411A895B}",
+      "RelativeMoniker": "D:0:0:{C69C1650-D983-D19F-CD5B-FE010D3EAA15}|src\\Zytonaa.Api\\Zytonaa.Api.csproj|solutionrelative:src\\zytonaa.api\\typescript_types_guide.md||{EFC0BB08-EA7D-40C6-A696-C870411A895B}"
+    },
+    {
+      "AbsoluteMoniker": "D:0:0:{C69C1650-D983-D19F-CD5B-FE010D3EAA15}|src\\Zytonaa.Api\\Zytonaa.Api.csproj|c:\\users\\pc\\desktop\\zytonaa.backend\\src\\zytonaa.api\\00_start_here.md||{EFC0BB08-EA7D-40C6-A696-C870411A895B}",
+      "RelativeMoniker": "D:0:0:{C69C1650-D983-D19F-CD5B-FE010D3EAA15}|src\\Zytonaa.Api\\Zytonaa.Api.csproj|solutionrelative:src\\zytonaa.api\\00_start_here.md||{EFC0BB08-EA7D-40C6-A696-C870411A895B}"
+    },
+    {
+      "AbsoluteMoniker": "D:0:0:{C69C1650-D983-D19F-CD5B-FE010D3EAA15}|src\\Zytonaa.Api\\Zytonaa.Api.csproj|c:\\users\\pc\\desktop\\zytonaa.backend\\src\\zytonaa.api\\delivery_summary.md||{EFC0BB08-EA7D-40C6-A696-C870411A895B}",
+      "RelativeMoniker": "D:0:0:{C69C1650-D983-D19F-CD5B-FE010D3EAA15}|src\\Zytonaa.Api\\Zytonaa.Api.csproj|solutionrelative:src\\zytonaa.api\\delivery_summary.md||{EFC0BB08-EA7D-40C6-A696-C870411A895B}"
+    },
+    {
+      "AbsoluteMoniker": "D:0:0:{C69C1650-D983-D19F-CD5B-FE010D3EAA15}|src\\Zytonaa.Api\\Zytonaa.Api.csproj|c:\\users\\pc\\desktop\\zytonaa.backend\\src\\zytonaa.api\\final_checklist.md||{EFC0BB08-EA7D-40C6-A696-C870411A895B}",
+      "RelativeMoniker": "D:0:0:{C69C1650-D983-D19F-CD5B-FE010D3EAA15}|src\\Zytonaa.Api\\Zytonaa.Api.csproj|solutionrelative:src\\zytonaa.api\\final_checklist.md||{EFC0BB08-EA7D-40C6-A696-C870411A895B}"
+    }
+  ],
+  "DocumentGroupContainers": [
+    {
+      "Orientation": 0,
+      "VerticalTabListWidth": 256,
+      "DocumentGroups": [
+        {
+          "DockedWidth": 200,
+          "SelectedChildIndex": 7,
+          "Children": [
+            {
+              "$type": "Document",
+              "DocumentIndex": 7,
+              "Title": "FINAL_CHECKLIST.md",
+              "DocumentMoniker": "C:\\Users\\PC\\Desktop\\Zytonaa.Backend\\src\\Zytonaa.Api\\FINAL_CHECKLIST.md",
+              "RelativeDocumentMoniker": "src\\Zytonaa.Api\\FINAL_CHECKLIST.md",
+              "ToolTip": "C:\\Users\\PC\\Desktop\\Zytonaa.Backend\\src\\Zytonaa.Api\\FINAL_CHECKLIST.md",
+              "RelativeToolTip": "src\\Zytonaa.Api\\FINAL_CHECKLIST.md",
+              "ViewState": "AgIAAAAAAAAAAAAAAAAxwAAAAAAAAAAAAAAAAA==",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.001818|",
+              "WhenOpened": "2026-05-16T12:49:47.523Z",
+              "EditorCaption": ""
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 6,
+              "Title": "DELIVERY_SUMMARY.md",
+              "DocumentMoniker": "C:\\Users\\PC\\Desktop\\Zytonaa.Backend\\src\\Zytonaa.Api\\DELIVERY_SUMMARY.md",
+              "RelativeDocumentMoniker": "src\\Zytonaa.Api\\DELIVERY_SUMMARY.md",
+              "ToolTip": "C:\\Users\\PC\\Desktop\\Zytonaa.Backend\\src\\Zytonaa.Api\\DELIVERY_SUMMARY.md",
+              "RelativeToolTip": "src\\Zytonaa.Api\\DELIVERY_SUMMARY.md",
+              "ViewState": "AgIAAAAAAAAAAAAAAAAxwAAAAAAAAAAAAAAAAA==",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.001818|",
+              "WhenOpened": "2026-05-16T12:49:47.459Z",
+              "EditorCaption": ""
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 5,
+              "Title": "00_START_HERE.md",
+              "DocumentMoniker": "C:\\Users\\PC\\Desktop\\Zytonaa.Backend\\src\\Zytonaa.Api\\00_START_HERE.md",
+              "RelativeDocumentMoniker": "src\\Zytonaa.Api\\00_START_HERE.md",
+              "ToolTip": "C:\\Users\\PC\\Desktop\\Zytonaa.Backend\\src\\Zytonaa.Api\\00_START_HERE.md",
+              "RelativeToolTip": "src\\Zytonaa.Api\\00_START_HERE.md",
+              "ViewState": "AgIAAAAAAAAAAAAAAAAxwAAAAAAAAAAAAAAAAA==",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.001818|",
+              "WhenOpened": "2026-05-16T12:49:47.39Z",
+              "EditorCaption": ""
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 4,
+              "Title": "TYPESCRIPT_TYPES_GUIDE.md",
+              "DocumentMoniker": "C:\\Users\\PC\\Desktop\\Zytonaa.Backend\\src\\Zytonaa.Api\\TYPESCRIPT_TYPES_GUIDE.md",
+              "RelativeDocumentMoniker": "src\\Zytonaa.Api\\TYPESCRIPT_TYPES_GUIDE.md",
+              "ToolTip": "C:\\Users\\PC\\Desktop\\Zytonaa.Backend\\src\\Zytonaa.Api\\TYPESCRIPT_TYPES_GUIDE.md",
+              "RelativeToolTip": "src\\Zytonaa.Api\\TYPESCRIPT_TYPES_GUIDE.md",
+              "ViewState": "AgIAAAAAAAAAAAAAAAAxwAAAAAAAAAAAAAAAAA==",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.001818|",
+              "WhenOpened": "2026-05-16T12:49:47.324Z",
+              "EditorCaption": ""
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 3,
+              "Title": "README_FRONTEND.md",
+              "DocumentMoniker": "C:\\Users\\PC\\Desktop\\Zytonaa.Backend\\src\\Zytonaa.Api\\README_FRONTEND.md",
+              "RelativeDocumentMoniker": "src\\Zytonaa.Api\\README_FRONTEND.md",
+              "ToolTip": "C:\\Users\\PC\\Desktop\\Zytonaa.Backend\\src\\Zytonaa.Api\\README_FRONTEND.md",
+              "RelativeToolTip": "src\\Zytonaa.Api\\README_FRONTEND.md",
+              "ViewState": "AgIAAAAAAAAAAAAAAAAxwAAAAAAAAAAAAAAAAA==",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.001818|",
+              "WhenOpened": "2026-05-16T12:49:47.244Z",
+              "EditorCaption": ""
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 2,
+              "Title": "SUMMARY.md",
+              "DocumentMoniker": "C:\\Users\\PC\\Desktop\\Zytonaa.Backend\\src\\Zytonaa.Api\\SUMMARY.md",
+              "RelativeDocumentMoniker": "src\\Zytonaa.Api\\SUMMARY.md",
+              "ToolTip": "C:\\Users\\PC\\Desktop\\Zytonaa.Backend\\src\\Zytonaa.Api\\SUMMARY.md",
+              "RelativeToolTip": "src\\Zytonaa.Api\\SUMMARY.md",
+              "ViewState": "AgIAAAAAAAAAAAAAAAAxwAAAAAAAAAAAAAAAAA==",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.001818|",
+              "WhenOpened": "2026-05-16T12:49:47.182Z",
+              "EditorCaption": ""
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 1,
+              "Title": "QUICK_START_GUIDE_AR.md",
+              "DocumentMoniker": "C:\\Users\\PC\\Desktop\\Zytonaa.Backend\\src\\Zytonaa.Api\\QUICK_START_GUIDE_AR.md",
+              "RelativeDocumentMoniker": "src\\Zytonaa.Api\\QUICK_START_GUIDE_AR.md",
+              "ToolTip": "C:\\Users\\PC\\Desktop\\Zytonaa.Backend\\src\\Zytonaa.Api\\QUICK_START_GUIDE_AR.md",
+              "RelativeToolTip": "src\\Zytonaa.Api\\QUICK_START_GUIDE_AR.md",
+              "ViewState": "AgIAAAAAAAAAAAAAAAAxwAAAAAAAAAAAAAAAAA==",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.001818|",
+              "WhenOpened": "2026-05-16T12:49:47.116Z",
+              "EditorCaption": ""
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 0,
+              "Title": "FRONTEND_API_DOCUMENTATION_AR.md",
+              "DocumentMoniker": "C:\\Users\\PC\\Desktop\\Zytonaa.Backend\\src\\Zytonaa.Api\\FRONTEND_API_DOCUMENTATION_AR.md",
+              "RelativeDocumentMoniker": "src\\Zytonaa.Api\\FRONTEND_API_DOCUMENTATION_AR.md",
+              "ToolTip": "C:\\Users\\PC\\Desktop\\Zytonaa.Backend\\src\\Zytonaa.Api\\FRONTEND_API_DOCUMENTATION_AR.md",
+              "RelativeToolTip": "src\\Zytonaa.Api\\FRONTEND_API_DOCUMENTATION_AR.md",
+              "ViewState": "AgIAAAAAAAAAAAAAAAAxwAAAAAAAAAAAAAAAAA==",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.001818|",
+              "WhenOpened": "2026-05-16T12:49:46.904Z",
+              "EditorCaption": ""
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

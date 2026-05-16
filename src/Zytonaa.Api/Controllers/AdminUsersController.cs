@@ -1,0 +1,138 @@
+﻿using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Zytonaa.Api.Data;
+using Zytonaa.Api.DTOs;
+using Zytonaa.Api.Entities;
+
+namespace Zytonaa.Api.Controllers;
+
+[ApiController]
+[Authorize]
+[Route("api/admin/users")]
+public sealed class AdminUsersController(ZytonaaDbContext db) : ControllerBase
+{
+    [HttpGet]
+    public async Task<ActionResult<IReadOnlyList<AdminUserManagementDto>>> Get(CancellationToken cancellationToken)
+    {
+        var users = await db.AdminUsers
+            .AsNoTracking()
+            .OrderByDescending(x => x.IsActive)
+            .ThenBy(x => x.Email)
+            .Select(x => new AdminUserManagementDto(
+                x.Id,
+                x.Email,
+                x.DisplayName,
+                x.RoleName,
+                x.IsActive,
+                x.CreatedAtUtc,
+                x.UpdatedAtUtc,
+                x.LastLoginAtUtc))
+            .ToListAsync(cancellationToken);
+
+        return Ok(users);
+    }
+
+    [HttpGet("{id:guid}")]
+    public async Task<ActionResult<AdminUserManagementDto>> GetById(Guid id, CancellationToken cancellationToken)
+    {
+        var user = await db.AdminUsers.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (user is null) return NotFound();
+
+        return Ok(ToDto(user));
+    }
+
+    [HttpPost]
+    public async Task<ActionResult<AdminUserManagementDto>> Create(AdminUserUpsertRequest request, CancellationToken cancellationToken)
+    {
+        var email = NormalizeEmail(request.Email);
+        var displayName = Required(request.DisplayName, "DisplayName");
+
+        var exists = await db.AdminUsers.AnyAsync(x => x.Email == email, cancellationToken);
+        if (exists) return BadRequest("This admin email already exists.");
+
+        var user = new AdminUser
+        {
+            Email = email,
+            DisplayName = displayName,
+            RoleName = "Admin",
+            IsActive = request.IsActive
+        };
+
+        db.AdminUsers.Add(user);
+        await db.SaveChangesAsync(cancellationToken);
+
+        return CreatedAtAction(nameof(GetById), new { id = user.Id }, ToDto(user));
+    }
+
+    [HttpPut("{id:guid}")]
+    public async Task<ActionResult<AdminUserManagementDto>> Update(Guid id, AdminUserUpsertRequest request, CancellationToken cancellationToken)
+    {
+        var user = await db.AdminUsers.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (user is null) return NotFound();
+
+        var email = NormalizeEmail(request.Email);
+        var displayName = Required(request.DisplayName, "DisplayName");
+
+        var duplicate = await db.AdminUsers.AnyAsync(x => x.Id != id && x.Email == email, cancellationToken);
+        if (duplicate) return BadRequest("This admin email already exists.");
+
+        user.Email = email;
+        user.DisplayName = displayName;
+        user.IsActive = request.IsActive;
+        user.UpdatedAtUtc = DateTime.UtcNow;
+
+        await db.SaveChangesAsync(cancellationToken);
+        return Ok(ToDto(user));
+    }
+
+    [HttpDelete("{id:guid}")]
+    public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
+    {
+        var currentUserId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (Guid.TryParse(currentUserId, out var currentId) && currentId == id)
+        {
+            return BadRequest("You cannot delete your own admin account while logged in.");
+        }
+
+        var activeAdmins = await db.AdminUsers.CountAsync(x => x.IsActive, cancellationToken);
+        var user = await db.AdminUsers.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (user is null) return NotFound();
+
+        if (user.IsActive && activeAdmins <= 1)
+        {
+            return BadRequest("At least one active admin must remain.");
+        }
+
+        db.AdminUsers.Remove(user);
+        await db.SaveChangesAsync(cancellationToken);
+        return NoContent();
+    }
+
+    private static AdminUserManagementDto ToDto(AdminUser user) => new(
+        user.Id,
+        user.Email,
+        user.DisplayName,
+        user.RoleName,
+        user.IsActive,
+        user.CreatedAtUtc,
+        user.UpdatedAtUtc,
+        user.LastLoginAtUtc);
+
+    private static string NormalizeEmail(string value)
+    {
+        value = Required(value, "Email").Trim().ToLowerInvariant();
+        if (!value.Contains('@') || value.Length > 256)
+        {
+            throw new InvalidOperationException("A valid email is required.");
+        }
+
+        return value;
+    }
+
+    private static string Required(string? value, string fieldName)
+    {
+        return string.IsNullOrWhiteSpace(value) ? throw new InvalidOperationException($"{fieldName} is required.") : value.Trim();
+    }
+}
