@@ -9,6 +9,7 @@ using Microsoft.IdentityModel.Tokens;
 using Zytonaa.Api.Data;
 using Zytonaa.Api.DTOs;
 using Zytonaa.Api.Entities;
+using Zytonaa.Api.Security;
 
 namespace Zytonaa.Api.Services;
 
@@ -32,6 +33,14 @@ public sealed class SmtpEmailSender(IConfiguration configuration, ILogger<SmtpEm
             return false;
         }
 
+        var username = configuration["Email:SmtpUsername"];
+        var password = configuration["Email:SmtpPassword"];
+        if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))
+        {
+            logger.LogWarning("SMTP credentials are not configured. Cannot send OTP to {Email}.", email);
+            throw new InvalidOperationException("SMTP credentials are not configured. Add Email:SmtpUsername and Email:SmtpPassword.");
+        }
+
         using var message = new MailMessage
         {
             From = new MailAddress(from, fromName),
@@ -46,12 +55,7 @@ public sealed class SmtpEmailSender(IConfiguration configuration, ILogger<SmtpEm
             EnableSsl = configuration.GetValue("Email:UseSsl", true)
         };
 
-        var username = configuration["Email:SmtpUsername"];
-        var password = configuration["Email:SmtpPassword"];
-        if (!string.IsNullOrWhiteSpace(username))
-        {
-            client.Credentials = new NetworkCredential(username, password);
-        }
+        client.Credentials = new NetworkCredential(username, password);
 
         try
         {
@@ -79,15 +83,14 @@ public sealed class TokenService(IConfiguration configuration) : ITokenService
     {
         var key = Encoding.UTF8.GetBytes(GetSigningKey());
         var expiresMinutes = configuration.GetValue("Jwt:AccessTokenMinutes", 60);
-        var claims = new[]
+        var claims = new List<Claim>
         {
             new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
             new Claim(ClaimTypes.Email, user.Email),
             new Claim(ClaimTypes.Name, user.DisplayName),
-            new Claim(ClaimTypes.Role, user.RoleName),
-            new Claim("permission", "dashboard:read"),
-            new Claim("permission", "content:write")
+            new Claim(ClaimTypes.Role, user.RoleName)
         };
+        claims.AddRange(AdminPermissions.All.Select(permission => new Claim("permission", permission)));
 
         var token = new JwtSecurityToken(
             issuer: configuration["Jwt:Issuer"] ?? "Zytonaa",
@@ -97,7 +100,7 @@ public sealed class TokenService(IConfiguration configuration) : ITokenService
             signingCredentials: new SigningCredentials(new SymmetricSecurityKey(key), SecurityAlgorithms.HmacSha256));
 
         var accessToken = new JwtSecurityTokenHandler().WriteToken(token);
-        var authUser = new AuthUserDto(user.Id, user.Email, user.DisplayName, user.RoleName, ["dashboard:read", "content:write"]);
+        var authUser = new AuthUserDto(user.Id, user.Email, user.DisplayName, user.RoleName, AdminPermissions.All);
         return new AuthResponse(accessToken, refreshToken, expiresMinutes * 60, authUser);
     }
 
@@ -138,10 +141,26 @@ public sealed class AuthService(ZytonaaDbContext db, IEmailSender emailSender, I
     public async Task<RequestOtpResponse> RequestOtpAsync(string email, string? ipAddress, string? userAgent, CancellationToken cancellationToken)
     {
         email = NormalizeEmail(email);
-        var admin = await db.AdminUsers.FirstOrDefaultAsync(x => x.Email == email && x.IsActive, cancellationToken);
+        if (!AdminAccess.IsAllowedEmail(configuration, email))
+        {
+            throw new UnauthorizedAccessException("This email is not allowed to access the admin dashboard.");
+        }
+
+        var admin = await db.AdminUsers.FirstOrDefaultAsync(x => x.Email == email, cancellationToken);
         if (admin is null)
         {
-            throw new UnauthorizedAccessException("Admin email is not allowed.");
+            admin = new AdminUser
+            {
+                Email = email,
+                DisplayName = configuration["Admin:InitialDisplayName"] ?? "Zytonaa Admin",
+                RoleName = "Admin",
+                IsActive = true
+            };
+            db.AdminUsers.Add(admin);
+        }
+        else if (!admin.IsActive)
+        {
+            throw new UnauthorizedAccessException("This admin account is disabled.");
         }
 
         var windowStart = DateTime.UtcNow.AddMinutes(-10);
@@ -174,6 +193,11 @@ public sealed class AuthService(ZytonaaDbContext db, IEmailSender emailSender, I
     public async Task<AuthResponse> VerifyOtpAsync(string email, string code, string? ipAddress, CancellationToken cancellationToken)
     {
         email = NormalizeEmail(email);
+        if (!AdminAccess.IsAllowedEmail(configuration, email))
+        {
+            throw new UnauthorizedAccessException("This email is not allowed to access the admin dashboard.");
+        }
+
         var now = DateTime.UtcNow;
         var otp = await db.OtpCodes
             .Where(x => x.Email == email && x.Purpose == "AdminLogin" && x.ConsumedAtUtc == null && x.ExpiresAtUtc > now)
@@ -192,7 +216,11 @@ public sealed class AuthService(ZytonaaDbContext db, IEmailSender emailSender, I
             throw new UnauthorizedAccessException("Invalid or expired OTP.");
         }
 
-        var admin = await db.AdminUsers.FirstAsync(x => x.Email == email && x.IsActive, cancellationToken);
+        var admin = await db.AdminUsers.FirstOrDefaultAsync(x => x.Email == email && x.IsActive, cancellationToken);
+        if (admin is null)
+        {
+            throw new UnauthorizedAccessException("This admin account is not active.");
+        }
         otp.ConsumedAtUtc = now;
         admin.LastLoginAtUtc = now;
 
@@ -215,7 +243,12 @@ public sealed class AuthService(ZytonaaDbContext db, IEmailSender emailSender, I
         var stored = await db.RefreshTokens.Include(x => x.AdminUser)
             .FirstOrDefaultAsync(x => x.TokenHash == hash, cancellationToken);
 
-        if (stored is null || stored.AdminUser is null || stored.RevokedAtUtc is not null || stored.ExpiresAtUtc <= DateTime.UtcNow || !stored.AdminUser.IsActive)
+        if (stored is null ||
+            stored.AdminUser is null ||
+            stored.RevokedAtUtc is not null ||
+            stored.ExpiresAtUtc <= DateTime.UtcNow ||
+            !stored.AdminUser.IsActive ||
+            !AdminAccess.IsAllowedEmail(configuration, stored.AdminUser.Email))
         {
             throw new UnauthorizedAccessException("Invalid refresh token.");
         }
@@ -252,7 +285,7 @@ public sealed class AuthService(ZytonaaDbContext db, IEmailSender emailSender, I
         return Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes($"{NormalizeEmail(email)}:{code}")));
     }
 
-    private static string NormalizeEmail(string email) => email.Trim().ToLowerInvariant();
+    private static string NormalizeEmail(string email) => AdminAccess.NormalizeEmail(email);
 
     private static bool FixedEquals(string a, string b)
     {

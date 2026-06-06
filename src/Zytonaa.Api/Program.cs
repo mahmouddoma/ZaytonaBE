@@ -1,11 +1,14 @@
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
+using System.Security.Claims;
 using Zytonaa.Api.Data;
 using Zytonaa.Api.Data.Seed;
 using Zytonaa.Api.Middleware;
+using Zytonaa.Api.Security;
 using Zytonaa.Api.Services;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -54,9 +57,22 @@ builder.Services
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(signingKey)),
             ClockSkew = TimeSpan.FromMinutes(1)
         };
+        options.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = context =>
+            {
+                var email = context.Principal?.FindFirstValue(ClaimTypes.Email);
+                if (string.IsNullOrWhiteSpace(email) || !AdminAccess.IsAllowedEmail(builder.Configuration, email))
+                {
+                    context.Fail("Admin email is not allowed.");
+                }
+
+                return Task.CompletedTask;
+            }
+        };
     });
 
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(AdminAuthorizationOptions.AddAdminPolicies);
 builder.Services.AddScoped<IEmailSender, SmtpEmailSender>();
 builder.Services.AddScoped<ITokenService, TokenService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
@@ -81,8 +97,12 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
+var staticFileContentTypes = new FileExtensionContentTypeProvider();
+staticFileContentTypes.Mappings[".webp"] = "image/webp";
+
 app.UseStaticFiles(new StaticFileOptions
 {
+    ContentTypeProvider = staticFileContentTypes,
     OnPrepareResponse = context =>
     {
         context.Context.Response.Headers.TryAdd("X-Content-Type-Options", "nosniff");
@@ -93,6 +113,7 @@ app.UseCors("Frontend");
 app.UseHttpsRedirection();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseMiddleware<AuditLogMiddleware>();
 app.MapControllers();
 
 if (app.Configuration.GetValue("Database:RunMigrationsOnStartup", false))

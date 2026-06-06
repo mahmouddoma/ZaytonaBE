@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Zytonaa.Api.Entities;
+using Zytonaa.Api.Security;
 
 namespace Zytonaa.Api.Data.Seed;
 
@@ -13,13 +14,20 @@ public static class DbSeeder
 
         await db.Database.MigrateAsync(cancellationToken);
 
-        if (!await db.AdminUsers.AnyAsync(cancellationToken))
+        var displayName = configuration["Admin:InitialDisplayName"] ?? "Zytonaa Admin";
+        foreach (var adminEmail in AdminAccess.GetAllowedEmails(configuration))
         {
+            if (await db.AdminUsers.AnyAsync(x => x.Email == adminEmail, cancellationToken))
+            {
+                continue;
+            }
+
             db.AdminUsers.Add(new AdminUser
             {
-                Email = (configuration["Admin:InitialEmail"] ?? "admin@zytonaa.com").Trim().ToLowerInvariant(),
-                DisplayName = configuration["Admin:InitialDisplayName"] ?? "Zytonaa Admin",
-                RoleName = "Admin"
+                Email = adminEmail,
+                DisplayName = displayName,
+                RoleName = "Admin",
+                IsActive = true
             });
         }
 
@@ -87,11 +95,11 @@ public static class DbSeeder
         if (!await db.SiteTranslations.AnyAsync(cancellationToken))
         {
             db.SiteTranslations.AddRange(
-                Translation("home", "navbar", "Home", "Home"),
-                Translation("about", "navbar", "About", "About"),
-                Translation("products", "navbar", "Products", "Products"),
-                Translation("news", "navbar", "News", "News"),
-                Translation("contact", "navbar", "Contact", "Contact"));
+                Translation("home", "navbar", "الرئيسية", "Home"),
+                Translation("about", "navbar", "من نحن", "About"),
+                Translation("products", "navbar", "منتجاتنا", "Products"),
+                Translation("news", "navbar", "الأخبار", "News"),
+                Translation("contact", "navbar", "تواصل معنا", "Contact"));
         }
 
         await db.SaveChangesAsync(cancellationToken);

@@ -38,6 +38,9 @@ public static class Mappers
     public static ContactMessageDto ToDto(this ContactMessage item) =>
         new(item.Id, item.Name, item.Email, item.Phone, item.Subject, item.Message, item.Source, item.Status, item.CreatedAtUtc, item.ReadAtUtc);
 
+    public static AuditLogDto ToDto(this AuditLog item) =>
+        new(item.Id, item.AdminUserId, item.Action, item.EntityName, item.EntityId, item.DetailsJson, item.CreatedAtUtc, item.IpAddress);
+
     public static MainInfoAdminDto ToAdmin(this MainInfo item) =>
         new(
             item.Id,

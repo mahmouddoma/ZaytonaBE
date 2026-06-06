@@ -5,13 +5,14 @@ using Microsoft.EntityFrameworkCore;
 using Zytonaa.Api.Data;
 using Zytonaa.Api.DTOs;
 using Zytonaa.Api.Entities;
+using Zytonaa.Api.Security;
 using Zytonaa.Api.Services;
 using static Zytonaa.Api.Controllers.ControllerHelpers;
 
 namespace Zytonaa.Api.Controllers;
 
 [ApiController]
-[Authorize]
+[Authorize(Policy = AuthPolicies.ManageContent)]
 [Route("api/admin/live-edits")]
 public sealed class AdminLiveEditsController(ZytonaaDbContext db) : ControllerBase
 {
@@ -97,7 +98,7 @@ public sealed class AdminLiveEditsController(ZytonaaDbContext db) : ControllerBa
 }
 
 [ApiController]
-[Authorize]
+[Authorize(Policy = AuthPolicies.ManageTranslations)]
 [Route("api/admin/translations")]
 public sealed class AdminTranslationsController(ZytonaaDbContext db) : ControllerBase
 {
@@ -156,7 +157,7 @@ public sealed class AdminTranslationsController(ZytonaaDbContext db) : Controlle
 }
 
 [ApiController]
-[Authorize]
+[Authorize(Policy = AuthPolicies.ManageMessages)]
 [Route("api/admin/contact-messages")]
 public sealed class AdminContactMessagesController(ZytonaaDbContext db) : ControllerBase
 {
@@ -198,7 +199,7 @@ public sealed class AdminContactMessagesController(ZytonaaDbContext db) : Contro
 }
 
 [ApiController]
-[Authorize]
+[Authorize(Policy = AuthPolicies.ManageContent)]
 [Route("api/admin/media")]
 public sealed class AdminMediaController(IFileStorageService files) : ControllerBase
 {
@@ -213,7 +214,7 @@ public sealed class AdminMediaController(IFileStorageService files) : Controller
 }
 
 [ApiController]
-[Authorize]
+[Authorize(Policy = AuthPolicies.ManageContent)]
 [Route("api/admin/main-info")]
 public sealed class AdminMainInfoController(ZytonaaDbContext db, IFileStorageService files) : ControllerBase
 {
@@ -251,46 +252,70 @@ public sealed class AdminMainInfoController(ZytonaaDbContext db, IFileStorageSer
 
         if (!string.IsNullOrWhiteSpace(request.AddressesJson))
         {
-            item.Addresses.Clear();
             var addresses = JsonSerializer.Deserialize<List<MainInfoAddressDto>>(request.AddressesJson, JsonOptions()) ?? [];
-            item.Addresses.AddRange(addresses.Select(x => new MainInfoAddress
+            var nextAddresses = addresses
+                .Where(x => !string.IsNullOrWhiteSpace(Localization.CleanText(x.Line1Ar)))
+                .Select(x => new MainInfoAddress
+                {
+                    Line1Ar = Required(x.Line1Ar, "Address.Line1Ar"),
+                    Line1En = Localization.CleanText(x.Line1En),
+                    Line2Ar = Localization.CleanText(x.Line2Ar),
+                    Line2En = Localization.CleanText(x.Line2En),
+                    CityAr = Localization.CleanText(x.CityAr),
+                    CityEn = Localization.CleanText(x.CityEn),
+                    StateAr = Localization.CleanText(x.StateAr),
+                    StateEn = Localization.CleanText(x.StateEn),
+                    IsPrimary = x.IsPrimary,
+                    DisplayOrder = x.DisplayOrder
+                })
+                .ToList();
+
+            db.MainInfoAddresses.RemoveRange(item.Addresses.ToList());
+            foreach (var address in nextAddresses)
             {
-                Line1Ar = Required(x.Line1Ar, "Address.Line1Ar"),
-                Line1En = x.Line1En,
-                Line2Ar = x.Line2Ar,
-                Line2En = x.Line2En,
-                CityAr = x.CityAr,
-                CityEn = x.CityEn,
-                StateAr = x.StateAr,
-                StateEn = x.StateEn,
-                IsPrimary = x.IsPrimary,
-                DisplayOrder = x.DisplayOrder
-            }));
+                address.MainInfoId = item.Id;
+            }
+            db.MainInfoAddresses.AddRange(nextAddresses);
         }
 
         if (!string.IsNullOrWhiteSpace(request.PhonesJson))
         {
-            item.Phones.Clear();
             var phones = JsonSerializer.Deserialize<List<MainInfoPhoneDto>>(request.PhonesJson, JsonOptions()) ?? [];
-            item.Phones.AddRange(phones.Select(x => new MainInfoPhone
+            var nextPhones = phones
+                .Where(x => !string.IsNullOrWhiteSpace(Localization.CleanText(x.Number)))
+                .Select(x => new MainInfoPhone
+                {
+                    Number = Required(x.Number, "Phone.Number"),
+                    LabelAr = Localization.CleanText(x.LabelAr),
+                    LabelEn = Localization.CleanText(x.LabelEn),
+                    IsPrimary = x.IsPrimary,
+                    DisplayOrder = x.DisplayOrder
+                })
+                .ToList();
+
+            db.MainInfoPhones.RemoveRange(item.Phones.ToList());
+            foreach (var phone in nextPhones)
             {
-                Number = Required(x.Number, "Phone.Number"),
-                LabelAr = x.LabelAr,
-                LabelEn = x.LabelEn,
-                IsPrimary = x.IsPrimary,
-                DisplayOrder = x.DisplayOrder
-            }));
+                phone.MainInfoId = item.Id;
+            }
+            db.MainInfoPhones.AddRange(nextPhones);
         }
 
         await db.SaveChangesAsync(cancellationToken);
-        return Ok(item.ToAdmin());
+        var saved = await db.MainInfos
+            .Include(x => x.Addresses)
+            .Include(x => x.Phones)
+            .AsNoTracking()
+            .FirstAsync(x => x.Id == item.Id, cancellationToken);
+
+        return Ok(saved.ToAdmin());
     }
 
     private static JsonSerializerOptions JsonOptions() => new(JsonSerializerDefaults.Web);
 }
 
 [ApiController]
-[Authorize]
+[Authorize(Policy = AuthPolicies.DashboardRead)]
 [Route("api/dashboard")]
 [Route("api/admin/dashboard")]
 public sealed class DashboardController(ZytonaaDbContext db) : ControllerBase

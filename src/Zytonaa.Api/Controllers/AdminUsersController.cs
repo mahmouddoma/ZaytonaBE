@@ -5,13 +5,14 @@ using Microsoft.EntityFrameworkCore;
 using Zytonaa.Api.Data;
 using Zytonaa.Api.DTOs;
 using Zytonaa.Api.Entities;
+using Zytonaa.Api.Security;
 
 namespace Zytonaa.Api.Controllers;
 
 [ApiController]
-[Authorize]
+[Authorize(Policy = AuthPolicies.ManageUsers)]
 [Route("api/admin/users")]
-public sealed class AdminUsersController(ZytonaaDbContext db) : ControllerBase
+public sealed class AdminUsersController(ZytonaaDbContext db, IConfiguration configuration) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<AdminUserManagementDto>>> Get(CancellationToken cancellationToken)
@@ -47,6 +48,7 @@ public sealed class AdminUsersController(ZytonaaDbContext db) : ControllerBase
     public async Task<ActionResult<AdminUserManagementDto>> Create(AdminUserUpsertRequest request, CancellationToken cancellationToken)
     {
         var email = NormalizeEmail(request.Email);
+        EnsureAllowedAdminEmail(email);
         var displayName = Required(request.DisplayName, "DisplayName");
 
         var exists = await db.AdminUsers.AnyAsync(x => x.Email == email, cancellationToken);
@@ -73,6 +75,7 @@ public sealed class AdminUsersController(ZytonaaDbContext db) : ControllerBase
         if (user is null) return NotFound();
 
         var email = NormalizeEmail(request.Email);
+        EnsureAllowedAdminEmail(email);
         var displayName = Required(request.DisplayName, "DisplayName");
 
         var duplicate = await db.AdminUsers.AnyAsync(x => x.Id != id && x.Email == email, cancellationToken);
@@ -122,13 +125,15 @@ public sealed class AdminUsersController(ZytonaaDbContext db) : ControllerBase
 
     private static string NormalizeEmail(string value)
     {
-        value = Required(value, "Email").Trim().ToLowerInvariant();
-        if (!value.Contains('@') || value.Length > 256)
-        {
-            throw new InvalidOperationException("A valid email is required.");
-        }
+        return AdminAccess.NormalizeEmail(Required(value, "Email"));
+    }
 
-        return value;
+    private void EnsureAllowedAdminEmail(string email)
+    {
+        if (!AdminAccess.IsAllowedEmail(configuration, email))
+        {
+            throw new InvalidOperationException("Only configured admin emails can be managed.");
+        }
     }
 
     private static string Required(string? value, string fieldName)

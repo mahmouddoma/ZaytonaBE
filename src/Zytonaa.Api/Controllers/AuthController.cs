@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Zytonaa.Api.Data;
 using Zytonaa.Api.DTOs;
+using Zytonaa.Api.Security;
 using Zytonaa.Api.Services;
 
 namespace Zytonaa.Api.Controllers;
@@ -38,7 +39,7 @@ public sealed class AuthController(IAuthService authService, ZytonaaDbContext db
         return Ok(response);
     }
 
-    [Authorize]
+    [Authorize(Policy = AuthPolicies.AdminOnly)]
     [HttpGet("me")]
     public async Task<ActionResult<AuthUserDto>> Me(CancellationToken cancellationToken)
     {
@@ -54,7 +55,7 @@ public sealed class AuthController(IAuthService authService, ZytonaaDbContext db
             return Unauthorized();
         }
 
-        return Ok(new AuthUserDto(user.Id, user.Email, user.DisplayName, user.RoleName, ["dashboard:read", "content:write"]));
+        return Ok(new AuthUserDto(user.Id, user.Email, user.DisplayName, user.RoleName, AdminPermissions.All));
     }
 
     [HttpPost("logout")]

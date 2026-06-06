@@ -57,5 +57,5 @@ public sealed record DashboardOverviewDto(int CategoriesCount, int ProductsCount
 
 public sealed record AdminUserManagementDto(Guid Id, string Email, string DisplayName, string RoleName, bool IsActive, DateTime CreatedAtUtc, DateTime? UpdatedAtUtc, DateTime? LastLoginAtUtc);
 public sealed record AdminUserUpsertRequest(string Email, string DisplayName, bool IsActive);
-
+public sealed record AuditLogDto(Guid Id, Guid? AdminUserId, string Action, string? EntityName, string? EntityId, string? DetailsJson, DateTime CreatedAtUtc, string? IpAddress);
 

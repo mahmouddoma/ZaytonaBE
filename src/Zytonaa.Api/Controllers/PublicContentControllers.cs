@@ -4,6 +4,7 @@ using Zytonaa.Api.Data;
 using Zytonaa.Api.DTOs;
 using Zytonaa.Api.Entities;
 using Zytonaa.Api.Services;
+using static Zytonaa.Api.Controllers.ControllerHelpers;
 
 namespace Zytonaa.Api.Controllers;
 
@@ -12,12 +13,26 @@ namespace Zytonaa.Api.Controllers;
 public sealed class CategoriesController(ZytonaaDbContext db) : ControllerBase
 {
     [HttpGet]
-    public async Task<ActionResult<IReadOnlyList<CategoryPublicDto>>> Get([FromQuery] string? lang = "ar", [FromQuery] bool activeOnly = true, CancellationToken cancellationToken = default)
+    public async Task<ActionResult<object>> Get(
+        [FromQuery] string? lang = "ar",
+        [FromQuery] bool activeOnly = true,
+        [FromQuery] bool paged = false,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 50,
+        CancellationToken cancellationToken = default)
     {
         var query = db.Categories.AsNoTracking();
         if (activeOnly) query = query.Where(x => x.IsActive);
-        var items = await query.OrderBy(x => x.DisplayOrder).ThenBy(x => x.NameAr).ToListAsync(cancellationToken);
-        return Ok(items.Select(x => x.ToPublic(lang ?? Request.Headers.AcceptLanguage.ToString())).ToList());
+        var ordered = query.OrderBy(x => x.DisplayOrder).ThenBy(x => x.NameAr);
+        var resolvedLang = lang ?? Request.Headers.AcceptLanguage.ToString();
+
+        if (paged)
+        {
+            return Ok(await ordered.ToPagedAsync(page, pageSize, x => x.ToPublic(resolvedLang), cancellationToken));
+        }
+
+        var items = await ordered.ToListAsync(cancellationToken);
+        return Ok(items.Select(x => x.ToPublic(resolvedLang)).ToList());
     }
 
     [HttpGet("{id:guid}")]
@@ -33,12 +48,26 @@ public sealed class CategoriesController(ZytonaaDbContext db) : ControllerBase
 public sealed class ProductsController(ZytonaaDbContext db) : ControllerBase
 {
     [HttpGet]
-    public async Task<ActionResult<IReadOnlyList<ProductPublicDto>>> Get([FromQuery] string? lang = "ar", [FromQuery] bool activeOnly = true, CancellationToken cancellationToken = default)
+    public async Task<ActionResult<object>> Get(
+        [FromQuery] string? lang = "ar",
+        [FromQuery] bool activeOnly = true,
+        [FromQuery] bool paged = false,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 50,
+        CancellationToken cancellationToken = default)
     {
         var query = db.Products.AsNoTracking();
         if (activeOnly) query = query.Where(x => x.IsActive);
-        var items = await query.OrderBy(x => x.DisplayOrder).ThenBy(x => x.NameAr).ToListAsync(cancellationToken);
-        return Ok(items.Select(x => x.ToPublic(lang ?? Request.Headers.AcceptLanguage.ToString())).ToList());
+        var ordered = query.OrderBy(x => x.DisplayOrder).ThenBy(x => x.NameAr);
+        var resolvedLang = lang ?? Request.Headers.AcceptLanguage.ToString();
+
+        if (paged)
+        {
+            return Ok(await ordered.ToPagedAsync(page, pageSize, x => x.ToPublic(resolvedLang), cancellationToken));
+        }
+
+        var items = await ordered.ToListAsync(cancellationToken);
+        return Ok(items.Select(x => x.ToPublic(resolvedLang)).ToList());
     }
 
     [HttpGet("{id:guid}")]
@@ -54,12 +83,26 @@ public sealed class ProductsController(ZytonaaDbContext db) : ControllerBase
 public sealed class NewsController(ZytonaaDbContext db) : ControllerBase
 {
     [HttpGet]
-    public async Task<ActionResult<IReadOnlyList<NewsPublicDto>>> Get([FromQuery] string? lang = "ar", [FromQuery] bool publishedOnly = true, CancellationToken cancellationToken = default)
+    public async Task<ActionResult<object>> Get(
+        [FromQuery] string? lang = "ar",
+        [FromQuery] bool publishedOnly = true,
+        [FromQuery] bool paged = false,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 50,
+        CancellationToken cancellationToken = default)
     {
         var query = db.NewsArticles.AsNoTracking();
         if (publishedOnly) query = query.Where(x => x.IsPublished);
-        var items = await query.OrderByDescending(x => x.PublishDateUtc).ToListAsync(cancellationToken);
-        return Ok(items.Select(x => x.ToPublic(lang ?? Request.Headers.AcceptLanguage.ToString())).ToList());
+        var ordered = query.OrderByDescending(x => x.PublishDateUtc);
+        var resolvedLang = lang ?? Request.Headers.AcceptLanguage.ToString();
+
+        if (paged)
+        {
+            return Ok(await ordered.ToPagedAsync(page, pageSize, x => x.ToPublic(resolvedLang), cancellationToken));
+        }
+
+        var items = await ordered.ToListAsync(cancellationToken);
+        return Ok(items.Select(x => x.ToPublic(resolvedLang)).ToList());
     }
 
     [HttpGet("{id:guid}")]
@@ -75,12 +118,26 @@ public sealed class NewsController(ZytonaaDbContext db) : ControllerBase
 public sealed class PdfsController(ZytonaaDbContext db) : ControllerBase
 {
     [HttpGet]
-    public async Task<ActionResult<IReadOnlyList<PdfPublicDto>>> Get([FromQuery] string? lang = "ar", [FromQuery] bool activeOnly = true, CancellationToken cancellationToken = default)
+    public async Task<ActionResult<object>> Get(
+        [FromQuery] string? lang = "ar",
+        [FromQuery] bool activeOnly = true,
+        [FromQuery] bool paged = false,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 50,
+        CancellationToken cancellationToken = default)
     {
         var query = db.PdfFiles.AsNoTracking();
         if (activeOnly) query = query.Where(x => x.IsActive);
-        var items = await query.OrderBy(x => x.DisplayOrder).ThenBy(x => x.NameAr).ToListAsync(cancellationToken);
-        return Ok(items.Select(x => x.ToPublic(lang ?? Request.Headers.AcceptLanguage.ToString())).ToList());
+        var ordered = query.OrderBy(x => x.DisplayOrder).ThenBy(x => x.NameAr);
+        var resolvedLang = lang ?? Request.Headers.AcceptLanguage.ToString();
+
+        if (paged)
+        {
+            return Ok(await ordered.ToPagedAsync(page, pageSize, x => x.ToPublic(resolvedLang), cancellationToken));
+        }
+
+        var items = await ordered.ToListAsync(cancellationToken);
+        return Ok(items.Select(x => x.ToPublic(resolvedLang)).ToList());
     }
 
     [HttpGet("{id:guid}")]

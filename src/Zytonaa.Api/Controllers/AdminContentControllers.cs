@@ -4,13 +4,14 @@ using Microsoft.EntityFrameworkCore;
 using Zytonaa.Api.Data;
 using Zytonaa.Api.DTOs;
 using Zytonaa.Api.Entities;
+using Zytonaa.Api.Security;
 using Zytonaa.Api.Services;
 using static Zytonaa.Api.Controllers.ControllerHelpers;
 
 namespace Zytonaa.Api.Controllers;
 
 [ApiController]
-[Authorize]
+[Authorize(Policy = AuthPolicies.ManageContent)]
 [Route("api/admin/categories")]
 public sealed class AdminCategoriesController(ZytonaaDbContext db, IFileStorageService files) : ControllerBase
 {
@@ -75,7 +76,7 @@ public sealed class AdminCategoriesController(ZytonaaDbContext db, IFileStorageS
 }
 
 [ApiController]
-[Authorize]
+[Authorize(Policy = AuthPolicies.ManageContent)]
 [Route("api/admin/products")]
 public sealed class AdminProductsController(ZytonaaDbContext db, IFileStorageService files) : ControllerBase
 {
@@ -144,7 +145,7 @@ public sealed class AdminProductsController(ZytonaaDbContext db, IFileStorageSer
 }
 
 [ApiController]
-[Authorize]
+[Authorize(Policy = AuthPolicies.ManageContent)]
 [Route("api/admin/news")]
 public sealed class AdminNewsController(ZytonaaDbContext db, IFileStorageService files) : ControllerBase
 {
@@ -213,7 +214,7 @@ public sealed class AdminNewsController(ZytonaaDbContext db, IFileStorageService
 }
 
 [ApiController]
-[Authorize]
+[Authorize(Policy = AuthPolicies.ManageContent)]
 [Route("api/admin/pdfs")]
 public sealed class AdminPdfsController(ZytonaaDbContext db, IFileStorageService files) : ControllerBase
 {
