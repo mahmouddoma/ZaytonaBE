@@ -15,7 +15,7 @@ public interface IFileStorageService
 public sealed class FileStorageService(IConfiguration configuration, IWebHostEnvironment environment, ZytonaaDbContext db) : IFileStorageService
 {
     private static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase) { ".jpg", ".jpeg", ".png", ".webp" };
-    private static readonly HashSet<string> ImageMimeTypes = new(StringComparer.OrdinalIgnoreCase) { "image/jpeg", "image/png", "image/webp" };
+    private static readonly HashSet<string> ImageMimeTypes = new(StringComparer.OrdinalIgnoreCase) { "image/jpeg", "image/jpg", "image/png", "image/webp" };
 
     public async Task<MediaFileDto> SaveAsync(IFormFile file, string kind, ClaimsPrincipal? user, CancellationToken cancellationToken)
     {

@@ -3,6 +3,10 @@
   "WorkspaceRootPath": "C:\\Users\\PC\\Desktop\\Zytonaa.Backend\\",
   "Documents": [
     {
+      "AbsoluteMoniker": "D:0:0:{A2FE74E1-B743-11D0-AE1A-00A0C90FFFC3}|\u003CMiscFiles\u003E|C:\\Users\\PC\\Desktop\\Zytonaa.Backend\\API_ENDPOINTS_DOCUMENTATION.md||{EFC0BB08-EA7D-40C6-A696-C870411A895B}",
+      "RelativeMoniker": "D:0:0:{A2FE74E1-B743-11D0-AE1A-00A0C90FFFC3}|\u003CMiscFiles\u003E|solutionrelative:API_ENDPOINTS_DOCUMENTATION.md||{EFC0BB08-EA7D-40C6-A696-C870411A895B}"
+    },
+    {
       "AbsoluteMoniker": "D:0:0:{A2FE74E1-B743-11D0-AE1A-00A0C90FFFC3}|\u003CMiscFiles\u003E|C:\\Users\\PC\\Desktop\\Zytonaa.Backend\\API_ENDPOINTS_JIRA.md||{EFC0BB08-EA7D-40C6-A696-C870411A895B}",
       "RelativeMoniker": "D:0:0:{A2FE74E1-B743-11D0-AE1A-00A0C90FFFC3}|\u003CMiscFiles\u003E|solutionrelative:API_ENDPOINTS_JIRA.md||{EFC0BB08-EA7D-40C6-A696-C870411A895B}"
     }
@@ -19,12 +23,25 @@
             {
               "$type": "Document",
               "DocumentIndex": 0,
+              "Title": "API_ENDPOINTS_DOCUMENTATION.md",
+              "DocumentMoniker": "C:\\Users\\PC\\Desktop\\Zytonaa.Backend\\API_ENDPOINTS_DOCUMENTATION.md",
+              "RelativeDocumentMoniker": "API_ENDPOINTS_DOCUMENTATION.md",
+              "ToolTip": "C:\\Users\\PC\\Desktop\\Zytonaa.Backend\\API_ENDPOINTS_DOCUMENTATION.md",
+              "RelativeToolTip": "API_ENDPOINTS_DOCUMENTATION.md",
+              "ViewState": "AgIAAAAAAAAAAAAAAAAAAGENAAAAAAAAAAAAAA==",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.001818|",
+              "WhenOpened": "2026-06-27T10:45:33.793Z",
+              "EditorCaption": ""
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 1,
               "Title": "API_ENDPOINTS_JIRA.md",
               "DocumentMoniker": "C:\\Users\\PC\\Desktop\\Zytonaa.Backend\\API_ENDPOINTS_JIRA.md",
               "RelativeDocumentMoniker": "API_ENDPOINTS_JIRA.md",
               "ToolTip": "C:\\Users\\PC\\Desktop\\Zytonaa.Backend\\API_ENDPOINTS_JIRA.md",
               "RelativeToolTip": "API_ENDPOINTS_JIRA.md",
-              "ViewState": "AgIAAOAIAAAAMDMzMzMLwOIIAAAcAAAAAAAAAA==",
+              "ViewState": "AgIAAOAIAAAAMDMzMzMLwOsIAAAAAAAAAAAAAA==",
               "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.001818|",
               "WhenOpened": "2026-05-30T18:00:37.711Z",
               "EditorCaption": ""

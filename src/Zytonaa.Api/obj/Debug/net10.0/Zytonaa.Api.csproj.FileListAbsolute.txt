@@ -345,3 +345,4 @@ C:\Users\PC\AppData\Local\Temp\ZytonaaBackendBuildCheck\Zytonaa.Api.deps.json
 C:\Users\PC\AppData\Local\Temp\ZytonaaBackendBuildCheck\Zytonaa.Api.runtimeconfig.json
 C:\Users\PC\AppData\Local\Temp\ZytonaaBackendBuildCheck\Zytonaa.Api.dll
 C:\Users\PC\AppData\Local\Temp\ZytonaaBackendBuildCheck\Zytonaa.Api.pdb
+C:\Users\PC\Desktop\Zytonaa.Backend\src\Zytonaa.Api\obj\Debug\net10.0\staticwebassets.upToDateCheck.txt

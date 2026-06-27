@@ -14,7 +14,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("Zytonaa.Api")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+dce245409036f92370eba7d456daaa402605f9b5")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+5f060ae97d9edc38e985eafccec0147cb3100685")]
 [assembly: System.Reflection.AssemblyProductAttribute("Zytonaa.Api")]
 [assembly: System.Reflection.AssemblyTitleAttribute("Zytonaa.Api")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
