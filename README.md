@@ -33,11 +33,16 @@ Professional ASP.NET Core Web API backend for the Zytonaa Angular project.
 
 1. Update `src/Zytonaa.Api/appsettings.json`:
    - `ConnectionStrings:DefaultConnection`
-   - `Jwt:SigningKey`
    - `Admin:InitialEmail`
    - SMTP settings under `Email`
 
-2. Create/update the database:
+2. Set a local signing key using the existing .NET User Secrets configuration. Generate a fresh cryptographically random value of at least 32 UTF-8 bytes and replace the placeholder; never commit it:
+
+```powershell
+dotnet user-secrets set "Jwt:SigningKey" "<random-secret-at-least-32-utf8-bytes>" --project src\Zytonaa.Api\Zytonaa.Api.csproj
+```
+
+3. Create/update the database:
 
 ```powershell
 cd C:\Users\PC\Desktop\Zytonaa.Backend
@@ -51,19 +56,29 @@ If the local tool command does not resolve on your SDK, this direct command also
 & $env:USERPROFILE\.nuget\packages\dotnet-ef\10.0.8\tools\net8.0\any\dotnet-ef.exe database update --project src\Zytonaa.Api\Zytonaa.Api.csproj --startup-project src\Zytonaa.Api\Zytonaa.Api.csproj
 ```
 
-3. Run the API:
+4. Run the API:
 
 ```powershell
 dotnet run --project src\Zytonaa.Api\Zytonaa.Api.csproj
 ```
 
-4. Open Swagger:
+5. Open Swagger:
 
 ```text
 https://localhost:5001/swagger
 ```
 
-The default SMTP config logs OTP codes in Development instead of sending real email. Configure SMTP before production.
+Configure SMTP credentials securely before requesting an OTP; the application sends OTPs through SMTP.
+
+## Signing key deployment and rotation
+
+The application requires `Jwt:SigningKey` at startup. It must be nonblank and at least 32 bytes when encoded as UTF-8. For deployment, generate a new cryptographically random secret and supply it through the hosting platform's secret settings as `Jwt__SigningKey` (for example, `Jwt__SigningKey=<random-secret-at-least-32-utf8-bytes>`). Keep the value out of source control and logs, and use the same value for all instances of the deployment.
+
+If the old key was ever used or exposed, rotate it:
+
+1. Generate a fresh random key and store it in the hosting secret settings. Coordinate updating and restarting all instances to use the new value.
+2. Existing access tokens, including password-change tokens, will fail signature validation after rotation. Users must authenticate again. Pending OTP codes were hashed with the old key and will no longer verify; request new codes.
+3. Refresh tokens are independently hashed and stored in the database, so key rotation does not revoke them. If existing sessions must be invalidated, separately arrange an authorized database operation to set `RevokedAtUtc` to the current UTC time for all unrevoked rows in `RefreshTokens`, and verify the operation. The existing logout endpoint revokes the presented token only. Without separate revocation, an existing refresh token can issue a new access token signed with the new key.
 
 ## Angular Compatibility
 

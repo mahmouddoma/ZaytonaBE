@@ -26,6 +26,8 @@ public sealed class ZytonaaDbContext(DbContextOptions<ZytonaaDbContext> options)
         modelBuilder.Entity<AdminUser>(entity =>
         {
             entity.HasIndex(x => x.Email).IsUnique();
+            entity.HasIndex(x => x.Username).IsUnique().HasFilter("[Username] IS NOT NULL");
+            entity.Property(x => x.Username).HasMaxLength(100);
             entity.Property(x => x.Email).HasMaxLength(256).IsRequired();
             entity.Property(x => x.DisplayName).HasMaxLength(150).IsRequired();
             entity.Property(x => x.RoleName).HasMaxLength(50).IsRequired();

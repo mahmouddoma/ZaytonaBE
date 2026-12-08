@@ -245,6 +245,7 @@ public sealed class AdminMainInfoController(ZytonaaDbContext db, IFileStorageSer
         item.Email = request.Email ?? item.Email;
         item.WhatsAppPhone = request.WhatsAppPhone ?? item.WhatsAppPhone;
         item.FacebookUrl = request.FacebookUrl ?? item.FacebookUrl;
+        item.InstagramUrl = request.InstagramUrl ?? item.InstagramUrl;
         item.LinkedInUrl = request.LinkedInUrl ?? item.LinkedInUrl;
         item.MapUrl = request.MapUrl ?? item.MapUrl;
         item.LogoUrl = request.Logo is not null ? (await files.SaveAsync(request.Logo, "Logo", User, cancellationToken)).Url : request.LogoUrl ?? item.LogoUrl;
@@ -354,6 +355,7 @@ public sealed class MainInfoForm
     public string? Email { get; set; }
     public string? WhatsAppPhone { get; set; }
     public string? FacebookUrl { get; set; }
+    public string? InstagramUrl { get; set; }
     public string? LinkedInUrl { get; set; }
     public string? MapUrl { get; set; }
     public string? AddressesJson { get; set; }

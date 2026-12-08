@@ -38,8 +38,8 @@ public sealed record PdfAdminDto(Guid Id, string NameAr, string? NameEn, string 
 
 public sealed record MainInfoAddressDto(Guid? Id, string Line1Ar, string? Line1En, string? Line2Ar, string? Line2En, string? CityAr, string? CityEn, string? StateAr, string? StateEn, bool IsPrimary, int DisplayOrder);
 public sealed record MainInfoPhoneDto(Guid? Id, string Number, string? LabelAr, string? LabelEn, bool IsPrimary, int DisplayOrder);
-public sealed record MainInfoPublicDto(Guid Id, string CompanyName, string? WhoWeAre, string? Purpose, string? LogoUrl, string? Email, string? WhatsAppPhone, string? FacebookUrl, string? LinkedInUrl, string? MapUrl, IReadOnlyList<object> Addresses, IReadOnlyList<object> Phones);
-public sealed record MainInfoAdminDto(Guid Id, string CompanyNameAr, string? CompanyNameEn, string? WhoWeAreAr, string? WhoWeAreEn, string? PurposeAr, string? PurposeEn, string? LogoUrl, string? Email, string? WhatsAppPhone, string? FacebookUrl, string? LinkedInUrl, string? MapUrl, IReadOnlyList<MainInfoAddressDto> Addresses, IReadOnlyList<MainInfoPhoneDto> Phones);
+public sealed record MainInfoPublicDto(Guid Id, string CompanyName, string? WhoWeAre, string? Purpose, string? LogoUrl, string? Email, string? WhatsAppPhone, string? FacebookUrl, string? InstagramUrl, string? LinkedInUrl, string? MapUrl, IReadOnlyList<object> Addresses, IReadOnlyList<object> Phones);
+public sealed record MainInfoAdminDto(Guid Id, string CompanyNameAr, string? CompanyNameEn, string? WhoWeAreAr, string? WhoWeAreEn, string? PurposeAr, string? PurposeEn, string? LogoUrl, string? Email, string? WhatsAppPhone, string? FacebookUrl, string? InstagramUrl, string? LinkedInUrl, string? MapUrl, IReadOnlyList<MainInfoAddressDto> Addresses, IReadOnlyList<MainInfoPhoneDto> Phones);
 
 public sealed record LiveEditDto(Guid Id, string Route, string Selector, string Type, string Label, string Value, string Language, bool IsActive, DateTime CreatedAtUtc, DateTime? UpdatedAtUtc);
 public sealed record LiveEditRequest(string Route, string Selector, string Type, string Label, string Value, string? Language, bool? IsActive);
@@ -55,7 +55,9 @@ public sealed record ContactStatusRequest(string Status);
 public sealed record MediaFileDto(Guid Id, string Url, string OriginalFileName, string MimeType, long SizeBytes, string Kind);
 public sealed record DashboardOverviewDto(int CategoriesCount, int ProductsCount, int NewsCount, int PdfsCount, int ContactMessagesCount, int NewContactMessagesCount, int LiveEditsCount, int TranslationsCount, DateTime GeneratedAtUtc);
 
-public sealed record AdminUserManagementDto(Guid Id, string Email, string DisplayName, string RoleName, bool IsActive, DateTime CreatedAtUtc, DateTime? UpdatedAtUtc, DateTime? LastLoginAtUtc);
-public sealed record AdminUserUpsertRequest(string Email, string DisplayName, bool IsActive);
+public sealed record AdminUserManagementDto(Guid Id, string Email, string DisplayName, string RoleName, bool IsActive, DateTime CreatedAtUtc, DateTime? UpdatedAtUtc, DateTime? LastLoginAtUtc, string? Username);
+public sealed record AdminUserUpsertRequest(string Email, string DisplayName, bool IsActive, string? TemporaryPassword = null, string? Username = null);
+public sealed record PasswordLoginRequest(string Username, string Password);
+public sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 public sealed record AuditLogDto(Guid Id, Guid? AdminUserId, string Action, string? EntityName, string? EntityId, string? DetailsJson, DateTime CreatedAtUtc, string? IpAddress);
 

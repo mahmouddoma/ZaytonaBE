@@ -54,6 +54,7 @@ public static class Mappers
             item.Email,
             item.WhatsAppPhone,
             item.FacebookUrl,
+            item.InstagramUrl,
             item.LinkedInUrl,
             item.MapUrl,
             item.Addresses.OrderBy(x => x.DisplayOrder).Select(x => new MainInfoAddressDto(x.Id, x.Line1Ar, x.Line1En, x.Line2Ar, x.Line2En, x.CityAr, x.CityEn, x.StateAr, x.StateEn, x.IsPrimary, x.DisplayOrder)).ToList(),

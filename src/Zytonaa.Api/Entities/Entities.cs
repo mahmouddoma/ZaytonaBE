@@ -4,8 +4,11 @@ public sealed class AdminUser
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Email { get; set; } = string.Empty;
+    public string? Username { get; set; }
     public string DisplayName { get; set; } = string.Empty;
     public string RoleName { get; set; } = "Admin";
+    public string? PasswordHash { get; set; }
+    public bool MustChangePassword { get; set; } = true;
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
     public DateTime? UpdatedAtUtc { get; set; }
@@ -111,6 +114,7 @@ public sealed class MainInfo
     public string? Email { get; set; }
     public string? WhatsAppPhone { get; set; }
     public string? FacebookUrl { get; set; }
+    public string? InstagramUrl { get; set; }
     public string? LinkedInUrl { get; set; }
     public string? MapUrl { get; set; }
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;

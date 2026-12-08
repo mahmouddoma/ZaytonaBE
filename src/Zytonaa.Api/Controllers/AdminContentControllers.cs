@@ -121,7 +121,7 @@ public sealed class AdminProductsController(ZytonaaDbContext db, IFileStorageSer
     public async Task<ActionResult<ProductAdminDto>> Update(Guid id, [FromForm] ProductForm request, CancellationToken cancellationToken)
     {
         var item = await db.Products.FirstOrDefaultAsync(x => x.Id == id, cancellationToken) ?? throw new KeyNotFoundException("Product not found.");
-        item.CategoryId = request.CategoryId ?? item.CategoryId;
+        item.CategoryId = request.ClearCategory ? null : request.CategoryId ?? item.CategoryId;
         item.NameAr = Required(request.NameAr ?? request.Name ?? item.NameAr, "NameAr");
         item.NameEn = request.NameEn ?? item.NameEn;
         item.DescriptionAr = Required(request.DescriptionAr ?? request.Description ?? item.DescriptionAr, "DescriptionAr");
@@ -301,6 +301,7 @@ public sealed class CategoryForm
 
 public sealed class ProductForm
 {
+    public bool ClearCategory { get; set; }
     public Guid? CategoryId { get; set; }
     public string? Name { get; set; }
     public string? NameAr { get; set; }

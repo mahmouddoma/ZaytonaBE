@@ -1,4 +1,4 @@
-﻿using System.IdentityModel.Tokens.Jwt;
+using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Mail;
 using System.Security.Claims;
@@ -77,18 +77,18 @@ public interface ITokenService
     string HashToken(string value);
 }
 
-public sealed class TokenService(IConfiguration configuration) : ITokenService
+public sealed class TokenService(IConfiguration configuration, SymmetricSecurityKey signingKey) : ITokenService
 {
     public AuthResponse CreateAuthResponse(AdminUser user, string refreshToken)
     {
-        var key = Encoding.UTF8.GetBytes(GetSigningKey());
-        var expiresMinutes = configuration.GetValue("Jwt:AccessTokenMinutes", 60);
+        var expiresMinutes = configuration.GetValue("Jwt:AccessTokenMinutes", 15);
         var claims = new List<Claim>
         {
             new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
             new Claim(ClaimTypes.Email, user.Email),
             new Claim(ClaimTypes.Name, user.DisplayName),
-            new Claim(ClaimTypes.Role, user.RoleName)
+            new Claim(ClaimTypes.Role, user.RoleName),
+            new Claim("auth_method", "password")
         };
         claims.AddRange(AdminPermissions.All.Select(permission => new Claim("permission", permission)));
 
@@ -97,7 +97,7 @@ public sealed class TokenService(IConfiguration configuration) : ITokenService
             audience: configuration["Jwt:Audience"] ?? "Zytonaa.Admin",
             claims: claims,
             expires: DateTime.UtcNow.AddMinutes(expiresMinutes),
-            signingCredentials: new SigningCredentials(new SymmetricSecurityKey(key), SecurityAlgorithms.HmacSha256));
+            signingCredentials: new SigningCredentials(signingKey, SecurityAlgorithms.HmacSha256));
 
         var accessToken = new JwtSecurityTokenHandler().WriteToken(token);
         var authUser = new AuthUserDto(user.Id, user.Email, user.DisplayName, user.RoleName, AdminPermissions.All);
@@ -116,16 +116,6 @@ public sealed class TokenService(IConfiguration configuration) : ITokenService
         return Convert.ToHexString(sha.ComputeHash(Encoding.UTF8.GetBytes(value)));
     }
 
-    private string GetSigningKey()
-    {
-        var key = configuration["Jwt:SigningKey"];
-        if (string.IsNullOrWhiteSpace(key) || key.Length < 32)
-        {
-            throw new InvalidOperationException("Jwt:SigningKey must be configured and at least 32 characters.");
-        }
-
-        return key;
-    }
 }
 
 public interface IAuthService
@@ -136,7 +126,7 @@ public interface IAuthService
     Task LogoutAsync(string refreshToken, CancellationToken cancellationToken);
 }
 
-public sealed class AuthService(ZytonaaDbContext db, IEmailSender emailSender, ITokenService tokenService, IConfiguration configuration) : IAuthService
+public sealed class AuthService(ZytonaaDbContext db, IEmailSender emailSender, ITokenService tokenService, IConfiguration configuration, SymmetricSecurityKey signingKey) : IAuthService
 {
     public async Task<RequestOtpResponse> RequestOtpAsync(string email, string? ipAddress, string? userAgent, CancellationToken cancellationToken)
     {
@@ -248,6 +238,7 @@ public sealed class AuthService(ZytonaaDbContext db, IEmailSender emailSender, I
             stored.RevokedAtUtc is not null ||
             stored.ExpiresAtUtc <= DateTime.UtcNow ||
             !stored.AdminUser.IsActive ||
+            stored.AdminUser.MustChangePassword ||
             !AdminAccess.IsAllowedEmail(configuration, stored.AdminUser.Email))
         {
             throw new UnauthorizedAccessException("Invalid refresh token.");
@@ -280,8 +271,7 @@ public sealed class AuthService(ZytonaaDbContext db, IEmailSender emailSender, I
 
     private string HashOtp(string email, string code)
     {
-        var key = Encoding.UTF8.GetBytes(configuration["Jwt:SigningKey"] ?? "zytonaa-development-signing-key-change-this");
-        using var hmac = new HMACSHA256(key);
+        using var hmac = new HMACSHA256(signingKey.Key);
         return Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes($"{NormalizeEmail(email)}:{code}")));
     }
 

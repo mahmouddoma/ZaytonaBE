@@ -1,5 +1,6 @@
 ﻿using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Zytonaa.Api.Data;
@@ -12,7 +13,7 @@ namespace Zytonaa.Api.Controllers;
 [ApiController]
 [Authorize(Policy = AuthPolicies.ManageUsers)]
 [Route("api/admin/users")]
-public sealed class AdminUsersController(ZytonaaDbContext db, IConfiguration configuration) : ControllerBase
+public sealed class AdminUsersController(ZytonaaDbContext db, IConfiguration configuration, IPasswordHasher<AdminUser> hasher) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<AdminUserManagementDto>>> Get(CancellationToken cancellationToken)
@@ -29,7 +30,8 @@ public sealed class AdminUsersController(ZytonaaDbContext db, IConfiguration con
                 x.IsActive,
                 x.CreatedAtUtc,
                 x.UpdatedAtUtc,
-                x.LastLoginAtUtc))
+                x.LastLoginAtUtc,
+                x.Username))
             .ToListAsync(cancellationToken);
 
         return Ok(users);
@@ -50,6 +52,11 @@ public sealed class AdminUsersController(ZytonaaDbContext db, IConfiguration con
         var email = NormalizeEmail(request.Email);
         EnsureAllowedAdminEmail(email);
         var displayName = Required(request.DisplayName, "DisplayName");
+        var username = NormalizeUsername(request.Username);
+        if (await db.AdminUsers.AnyAsync(x => x.Username == username, cancellationToken)) return BadRequest("Username already exists.");
+
+        if (string.IsNullOrWhiteSpace(request.TemporaryPassword) || request.TemporaryPassword.Length < 12 || request.TemporaryPassword.Length > 128)
+            return BadRequest("Temporary password must contain 12 to 128 characters.");
 
         var exists = await db.AdminUsers.AnyAsync(x => x.Email == email, cancellationToken);
         if (exists) return BadRequest("This admin email already exists.");
@@ -57,10 +64,13 @@ public sealed class AdminUsersController(ZytonaaDbContext db, IConfiguration con
         var user = new AdminUser
         {
             Email = email,
+            Username = username,
             DisplayName = displayName,
             RoleName = "Admin",
             IsActive = request.IsActive
         };
+        user.PasswordHash = hasher.HashPassword(user, request.TemporaryPassword);
+        user.MustChangePassword = true;
 
         db.AdminUsers.Add(user);
         await db.SaveChangesAsync(cancellationToken);
@@ -77,13 +87,24 @@ public sealed class AdminUsersController(ZytonaaDbContext db, IConfiguration con
         var email = NormalizeEmail(request.Email);
         EnsureAllowedAdminEmail(email);
         var displayName = Required(request.DisplayName, "DisplayName");
+        var username = string.IsNullOrWhiteSpace(request.Username) ? user.Username : NormalizeUsername(request.Username);
+        if (await db.AdminUsers.AnyAsync(x => x.Id != id && x.Username == username, cancellationToken)) return BadRequest("Username already exists.");
 
         var duplicate = await db.AdminUsers.AnyAsync(x => x.Id != id && x.Email == email, cancellationToken);
         if (duplicate) return BadRequest("This admin email already exists.");
 
         user.Email = email;
+        user.Username = username;
         user.DisplayName = displayName;
         user.IsActive = request.IsActive;
+        if (!string.IsNullOrEmpty(request.TemporaryPassword))
+        {
+            if (request.TemporaryPassword.Length < 12 || request.TemporaryPassword.Length > 128) return BadRequest("Temporary password must contain 12 to 128 characters.");
+            user.PasswordHash = hasher.HashPassword(user, request.TemporaryPassword);
+            user.MustChangePassword = true;
+            var sessions = await db.RefreshTokens.Where(x => x.AdminUserId == id && x.RevokedAtUtc == null).ToListAsync(cancellationToken);
+            foreach (var session in sessions) session.RevokedAtUtc = DateTime.UtcNow;
+        }
         user.UpdatedAtUtc = DateTime.UtcNow;
 
         await db.SaveChangesAsync(cancellationToken);
@@ -121,7 +142,15 @@ public sealed class AdminUsersController(ZytonaaDbContext db, IConfiguration con
         user.IsActive,
         user.CreatedAtUtc,
         user.UpdatedAtUtc,
-        user.LastLoginAtUtc);
+        user.LastLoginAtUtc,
+        user.Username);
+
+    private static string NormalizeUsername(string? value)
+    {
+        var username = Required(value, "Username").ToLowerInvariant();
+        if (username.Length > 100 || username.Any(char.IsWhiteSpace)) throw new InvalidOperationException("Username must be at most 100 characters and contain no spaces.");
+        return username;
+    }
 
     private static string NormalizeEmail(string value)
     {

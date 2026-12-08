@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Zytonaa.Api.Data;
 using Zytonaa.Api.DTOs;
@@ -21,8 +22,7 @@ public sealed class CategoriesController(ZytonaaDbContext db) : ControllerBase
         [FromQuery] int pageSize = 50,
         CancellationToken cancellationToken = default)
     {
-        var query = db.Categories.AsNoTracking();
-        if (activeOnly) query = query.Where(x => x.IsActive);
+        var query = db.Categories.AsNoTracking().Where(x => x.IsActive);
         var ordered = query.OrderBy(x => x.DisplayOrder).ThenBy(x => x.NameAr);
         var resolvedLang = lang ?? Request.Headers.AcceptLanguage.ToString();
 
@@ -38,7 +38,7 @@ public sealed class CategoriesController(ZytonaaDbContext db) : ControllerBase
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<CategoryPublicDto>> GetById(Guid id, [FromQuery] string? lang = "ar", CancellationToken cancellationToken = default)
     {
-        var item = await db.Categories.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+        var item = await db.Categories.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.IsActive, cancellationToken);
         return item is null ? NotFound() : Ok(item.ToPublic(lang ?? "ar"));
     }
 }
@@ -51,13 +51,18 @@ public sealed class ProductsController(ZytonaaDbContext db) : ControllerBase
     public async Task<ActionResult<object>> Get(
         [FromQuery] string? lang = "ar",
         [FromQuery] bool activeOnly = true,
+        [FromQuery] string? search = null,
         [FromQuery] bool paged = false,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 50,
         CancellationToken cancellationToken = default)
     {
-        var query = db.Products.AsNoTracking();
-        if (activeOnly) query = query.Where(x => x.IsActive);
+        var query = db.Products.AsNoTracking().Where(x => x.IsActive);
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim();
+            query = query.Where(x => x.NameAr.Contains(term) || (x.NameEn != null && x.NameEn.Contains(term)) || (x.DescriptionAr != null && x.DescriptionAr.Contains(term)) || (x.DescriptionEn != null && x.DescriptionEn.Contains(term)));
+        }
         var ordered = query.OrderBy(x => x.DisplayOrder).ThenBy(x => x.NameAr);
         var resolvedLang = lang ?? Request.Headers.AcceptLanguage.ToString();
 
@@ -73,7 +78,7 @@ public sealed class ProductsController(ZytonaaDbContext db) : ControllerBase
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<ProductPublicDto>> GetById(Guid id, [FromQuery] string? lang = "ar", CancellationToken cancellationToken = default)
     {
-        var item = await db.Products.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+        var item = await db.Products.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.IsActive, cancellationToken);
         return item is null ? NotFound() : Ok(item.ToPublic(lang ?? "ar"));
     }
 }
@@ -91,8 +96,7 @@ public sealed class NewsController(ZytonaaDbContext db) : ControllerBase
         [FromQuery] int pageSize = 50,
         CancellationToken cancellationToken = default)
     {
-        var query = db.NewsArticles.AsNoTracking();
-        if (publishedOnly) query = query.Where(x => x.IsPublished);
+        var query = db.NewsArticles.AsNoTracking().Where(x => x.IsPublished);
         var ordered = query.OrderByDescending(x => x.PublishDateUtc);
         var resolvedLang = lang ?? Request.Headers.AcceptLanguage.ToString();
 
@@ -108,7 +112,7 @@ public sealed class NewsController(ZytonaaDbContext db) : ControllerBase
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<NewsPublicDto>> GetById(Guid id, [FromQuery] string? lang = "ar", CancellationToken cancellationToken = default)
     {
-        var item = await db.NewsArticles.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+        var item = await db.NewsArticles.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.IsPublished, cancellationToken);
         return item is null ? NotFound() : Ok(item.ToPublic(lang ?? "ar"));
     }
 }
@@ -126,8 +130,7 @@ public sealed class PdfsController(ZytonaaDbContext db) : ControllerBase
         [FromQuery] int pageSize = 50,
         CancellationToken cancellationToken = default)
     {
-        var query = db.PdfFiles.AsNoTracking();
-        if (activeOnly) query = query.Where(x => x.IsActive);
+        var query = db.PdfFiles.AsNoTracking().Where(x => x.IsActive);
         var ordered = query.OrderBy(x => x.DisplayOrder).ThenBy(x => x.NameAr);
         var resolvedLang = lang ?? Request.Headers.AcceptLanguage.ToString();
 
@@ -143,7 +146,7 @@ public sealed class PdfsController(ZytonaaDbContext db) : ControllerBase
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<PdfPublicDto>> GetById(Guid id, [FromQuery] string? lang = "ar", CancellationToken cancellationToken = default)
     {
-        var item = await db.PdfFiles.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+        var item = await db.PdfFiles.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.IsActive, cancellationToken);
         return item is null ? NotFound() : Ok(item.ToPublic(lang ?? "ar"));
     }
 }
@@ -185,6 +188,7 @@ public sealed class MainInfoController(ZytonaaDbContext db) : ControllerBase
             item.Email,
             item.WhatsAppPhone,
             item.FacebookUrl,
+            item.InstagramUrl,
             item.LinkedInUrl,
             item.MapUrl,
             addresses,
@@ -237,6 +241,7 @@ public sealed class TranslationsController(ZytonaaDbContext db) : ControllerBase
 
 [ApiController]
 [Route("api/contact-messages")]
+[EnableRateLimiting("contact")]
 public sealed class ContactMessagesController(ZytonaaDbContext db) : ControllerBase
 {
     [HttpPost]

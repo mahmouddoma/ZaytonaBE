@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Identity;
 using Zytonaa.Api.Entities;
 using Zytonaa.Api.Security;
 
@@ -12,7 +13,14 @@ public static class DbSeeder
         var db = scope.ServiceProvider.GetRequiredService<ZytonaaDbContext>();
         var configuration = scope.ServiceProvider.GetRequiredService<IConfiguration>();
 
-        await db.Database.MigrateAsync(cancellationToken);
+        if (db.Database.IsSqlite())
+        {
+            await db.Database.EnsureCreatedAsync(cancellationToken);
+            await EnsureSqlitePasswordColumnsAsync(db, cancellationToken);
+            await EnsureSqliteMainInfoColumnsAsync(db, cancellationToken);
+        }
+        else
+            await db.Database.MigrateAsync(cancellationToken);
 
         var displayName = configuration["Admin:InitialDisplayName"] ?? "Zytonaa Admin";
         foreach (var adminEmail in AdminAccess.GetAllowedEmails(configuration))
@@ -31,65 +39,22 @@ public static class DbSeeder
             });
         }
 
-        if (!await db.MainInfos.AnyAsync(cancellationToken))
+        await db.SaveChangesAsync(cancellationToken);
+        var initialEmail = configuration["Admin:InitialEmail"]?.Trim().ToLowerInvariant();
+        var initialUsername = (configuration["Admin:InitialUsername"] ?? initialEmail)?.Trim().ToLowerInvariant();
+        var initialPassword = configuration["Admin:InitialPassword"];
+        if (!string.IsNullOrWhiteSpace(initialEmail) && !string.IsNullOrEmpty(initialPassword))
         {
-            var mainInfo = new MainInfo
+            if (initialPassword.Length < 12 || initialPassword.Length > 128) throw new InvalidOperationException("Admin:InitialPassword must contain 12 to 128 characters.");
+            var initialAdmin = await db.AdminUsers.FirstOrDefaultAsync(x => x.Email == initialEmail, cancellationToken);
+            if (initialAdmin is not null && initialAdmin.PasswordHash is null)
             {
-                CompanyNameAr = "Zytonaa",
-                CompanyNameEn = "Zytonaa",
-                WhoWeAreAr = "Agricultural fertilizers and crop nutrition solutions.",
-                WhoWeAreEn = "Agricultural fertilizers and crop nutrition solutions.",
-                PurposeAr = "Helping growers improve crop quality with reliable nutrition programs.",
-                PurposeEn = "Helping growers improve crop quality with reliable nutrition programs.",
-                LogoUrl = "/uploads/seed/logo.jpg",
-                Email = "info@zytonaa.com",
-                WhatsAppPhone = "+201000000000"
-            };
-            mainInfo.Addresses.Add(new MainInfoAddress { Line1Ar = "Cairo, Egypt", Line1En = "Cairo, Egypt", IsPrimary = true });
-            mainInfo.Phones.Add(new MainInfoPhone { Number = "+201000000000", LabelAr = "Sales", LabelEn = "Sales", IsPrimary = true });
-            db.MainInfos.Add(mainInfo);
-        }
-
-        if (!await db.Categories.AnyAsync(cancellationToken))
-        {
-            db.Categories.AddRange(
-                new Category { NameAr = "Plant Nutrition", NameEn = "Plant Nutrition", Size = "large", ImageUrl = "assets/images/1765821612465.jpg", DisplayOrder = 1 },
-                new Category { NameAr = "Liquid Fertilizers", NameEn = "Liquid Fertilizers", Size = "small", ImageUrl = "assets/images/1765891184328.jpg", DisplayOrder = 2 },
-                new Category { NameAr = "Growth Stimulants", NameEn = "Growth Stimulants", Size = "small", ImageUrl = "assets/images/1765891268333.jpg", DisplayOrder = 3 },
-                new Category { NameAr = "Soil Solutions", NameEn = "Soil Solutions", Size = "large", ImageUrl = "assets/images/1765891276258.jpg", DisplayOrder = 4 });
-        }
-
-        if (!await db.Products.AnyAsync(cancellationToken))
-        {
-            db.Products.AddRange(
-                Product("Omega K", "High potassium formula for fruit sizing, color, and crop quality.", "assets/images/OmegaK.png", 1),
-                Product("True P-K", "Liquid phosphorus and potassium for flowering, setting, and sizing stages.", "assets/images/truep-k.png", 2),
-                Product("Zayto Zinc", "Fast absorbed zinc support for healthy growth and balanced plant hormones.", "assets/images/zayto-zinc.png", 3),
-                Product("Zayto Cal", "Calcium with boron to strengthen cell walls and improve fruit firmness.", "assets/images/zayto-cal.png", 4),
-                Product("Vita Max", "Seaweed and amino support for stress tolerance and active vegetative growth.", "assets/images/vita-max.png", 5),
-                Product("White Roots", "Root activation product that supports absorption and early establishment.", "assets/images/white-roots.png", 6));
-        }
-
-        if (!await db.NewsArticles.AnyAsync(cancellationToken))
-        {
-            db.NewsArticles.Add(new NewsArticle
-            {
-                TitleAr = "Seasonal nutrition programs are ready",
-                TitleEn = "Seasonal nutrition programs are ready",
-                ContentAr = "Prepare your crop plan with balanced fertilization programs and follow-up recommendations for each growth stage.",
-                ContentEn = "Prepare your crop plan with balanced fertilization programs and follow-up recommendations for each growth stage.",
-                ImageUrl = "assets/images/1765891283736.jpg",
-                Author = "Admin"
-            });
-        }
-
-        if (!await db.PdfFiles.AnyAsync(cancellationToken))
-        {
-            db.PdfFiles.AddRange(
-                Pdf("Omega K", "assets/PDF/OmegaK.pdf", 1),
-                Pdf("True P-K", "assets/PDF/TruePK.pdf", 2),
-                Pdf("Zayto Cal", "assets/PDF/ZaytoCal.pdf", 3),
-                Pdf("Vita Max", "assets/PDF/VitaMax.pdf", 4));
+                if (string.IsNullOrWhiteSpace(initialUsername) || initialUsername.Length > 100 || initialUsername.Any(char.IsWhiteSpace)) throw new InvalidOperationException("Admin:InitialUsername is invalid.");
+                initialAdmin.Username = initialUsername;
+                initialAdmin.PasswordHash = scope.ServiceProvider.GetRequiredService<IPasswordHasher<AdminUser>>().HashPassword(initialAdmin, initialPassword);
+                initialAdmin.MustChangePassword = true;
+                await db.SaveChangesAsync(cancellationToken);
+            }
         }
 
         if (!await db.SiteTranslations.AnyAsync(cancellationToken))
@@ -105,25 +70,40 @@ public static class DbSeeder
         await db.SaveChangesAsync(cancellationToken);
     }
 
-    private static Product Product(string name, string desc, string img, int order) => new()
+    private static async Task EnsureSqliteMainInfoColumnsAsync(ZytonaaDbContext db, CancellationToken cancellationToken)
     {
-        NameAr = name,
-        NameEn = name,
-        DescriptionAr = desc,
-        DescriptionEn = desc,
-        ImageUrl = img,
-        DisplayOrder = order
-    };
+        var connection = db.Database.GetDbConnection();
+        await connection.OpenAsync(cancellationToken);
+        try
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = "PRAGMA table_info('MainInfos')";
+            var columns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
+                while (await reader.ReadAsync(cancellationToken)) columns.Add(reader.GetString(1));
+            if (!columns.Contains("InstagramUrl")) await db.Database.ExecuteSqlRawAsync("ALTER TABLE MainInfos ADD COLUMN InstagramUrl TEXT NULL", cancellationToken);
+        }
+        finally { await connection.CloseAsync(); }
+    }
 
-    private static PdfFile Pdf(string name, string path, int order) => new()
+    private static async Task EnsureSqlitePasswordColumnsAsync(ZytonaaDbContext db, CancellationToken cancellationToken)
     {
-        NameAr = name,
-        NameEn = name,
-        FileUrl = path,
-        OriginalFileName = Path.GetFileName(path),
-        SizeBytes = 0,
-        DisplayOrder = order
-    };
+        var connection = db.Database.GetDbConnection();
+        await connection.OpenAsync(cancellationToken);
+        try
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = "PRAGMA table_info('AdminUsers')";
+            var columns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
+                while (await reader.ReadAsync(cancellationToken)) columns.Add(reader.GetString(1));
+            if (!columns.Contains("PasswordHash")) await db.Database.ExecuteSqlRawAsync("ALTER TABLE AdminUsers ADD COLUMN PasswordHash TEXT NULL", cancellationToken);
+            if (!columns.Contains("MustChangePassword")) await db.Database.ExecuteSqlRawAsync("ALTER TABLE AdminUsers ADD COLUMN MustChangePassword INTEGER NOT NULL DEFAULT 1", cancellationToken);
+            if (!columns.Contains("Username")) await db.Database.ExecuteSqlRawAsync("ALTER TABLE AdminUsers ADD COLUMN Username TEXT NULL", cancellationToken);
+            await db.Database.ExecuteSqlRawAsync("CREATE UNIQUE INDEX IF NOT EXISTS IX_AdminUsers_Username ON AdminUsers (Username) WHERE Username IS NOT NULL", cancellationToken);
+        }
+        finally { await connection.CloseAsync(); }
+    }
 
     private static SiteTranslation Translation(string key, string section, string ar, string en) => new()
     {
