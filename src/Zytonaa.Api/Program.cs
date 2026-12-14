@@ -159,7 +159,9 @@ if (!builder.Environment.IsDevelopment())
 {
     if (string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("DefaultConnection")) ||
         string.IsNullOrWhiteSpace(builder.Configuration["Jwt:Issuer"]) || string.IsNullOrWhiteSpace(builder.Configuration["Jwt:Audience"]) ||
-        signingKeyValue.Contains("change", StringComparison.OrdinalIgnoreCase) || signingKeyValue.Contains("example", StringComparison.OrdinalIgnoreCase))
+        signingKeyValue.Contains("change", StringComparison.OrdinalIgnoreCase) || signingKeyValue.Contains("example", StringComparison.OrdinalIgnoreCase) ||
+        Enumerable.Range(1, signingKeyValue.Length / 2).Any(period =>
+            Enumerable.Range(period, signingKeyValue.Length - period).All(i => signingKeyValue[i] == signingKeyValue[i % period])))
         throw new InvalidOperationException("Production database and JWT configuration must be provisioned.");
     if (string.IsNullOrWhiteSpace(builder.Configuration["AllowedHosts"]) || builder.Configuration["AllowedHosts"]!.Contains('*'))
         throw new InvalidOperationException("Production AllowedHosts must be explicitly provisioned.");

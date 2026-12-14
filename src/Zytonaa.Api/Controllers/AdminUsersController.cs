@@ -82,9 +82,12 @@ public sealed class AdminUsersController(ZytonaaDbContext db, IConfiguration con
     [HttpPut("{id:guid}")]
     public async Task<ActionResult<AdminUserManagementDto>> Update(Guid id, AdminUserUpsertRequest request, CancellationToken cancellationToken)
     {
-        await using var transaction = await AccountSessionLock.AcquireAsync(db, id, cancellationToken);
+        await using var transaction = await AccountSessionLock.AcquireManagementAsync(db, id, cancellationToken);
         var user = await db.AdminUsers.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (user is null) return NotFound();
+
+        if (user.IsActive && !request.IsActive && await db.AdminUsers.CountAsync(x => x.IsActive, cancellationToken) <= 1)
+            return BadRequest("At least one active admin must remain.");
 
         var email = NormalizeEmail(request.Email);
         EnsureAllowedAdminEmail(email);
@@ -129,17 +132,18 @@ public sealed class AdminUsersController(ZytonaaDbContext db, IConfiguration con
             return BadRequest("You cannot delete your own admin account while logged in.");
         }
 
-        var activeAdmins = await db.AdminUsers.CountAsync(x => x.IsActive, cancellationToken);
+        await using var transaction = await AccountSessionLock.AcquireManagementAsync(db, id, cancellationToken);
         var user = await db.AdminUsers.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (user is null) return NotFound();
 
-        if (user.IsActive && activeAdmins <= 1)
+        if (user.IsActive && await db.AdminUsers.CountAsync(x => x.IsActive, cancellationToken) <= 1)
         {
             return BadRequest("At least one active admin must remain.");
         }
 
         db.AdminUsers.Remove(user);
         await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return NoContent();
     }
 
