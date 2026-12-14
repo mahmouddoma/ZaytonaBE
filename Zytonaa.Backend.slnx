@@ -2,4 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/Zytonaa.Api/Zytonaa.Api.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Zytonaa.Security.Tests/Zytonaa.Security.Tests.csproj" />
+  </Folder>
 </Solution>

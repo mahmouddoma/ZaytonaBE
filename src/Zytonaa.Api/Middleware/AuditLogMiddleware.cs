@@ -51,7 +51,6 @@ public sealed class AuditLogMiddleware(RequestDelegate next, ILogger<AuditLogMid
                 {
                     method = context.Request.Method,
                     path,
-                    query = context.Request.QueryString.HasValue ? context.Request.QueryString.Value : null,
                     controller,
                     action,
                     statusCode = context.Response.StatusCode
@@ -62,7 +61,7 @@ public sealed class AuditLogMiddleware(RequestDelegate next, ILogger<AuditLogMid
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Could not write audit log for {Method} {Path}.", context.Request.Method, context.Request.Path);
+            logger.LogWarning("Could not write audit log; {ExceptionType}; request {RequestId}.", ex.GetType().Name, context.TraceIdentifier);
         }
     }
 

@@ -1,92 +1,53 @@
 # Zytonaa Backend
 
-Professional ASP.NET Core Web API backend for the Zytonaa Angular project.
+ASP.NET Core 10 API with EF Core 10, SQL Server, username/password authentication, JWT access tokens and rotating HttpOnly refresh cookies. Supports Arabic/English content, multipart uploads and Live Editor. Legacy OTP services remain in source but no OTP HTTP routes are exposed.
 
-## Stack
+## Local configuration
 
-- ASP.NET Core Web API (`net10.0`, because this machine only has .NET 10 reference packs installed)
-- Entity Framework Core SQL Server
-- JWT access tokens + hashed refresh tokens
-- Email OTP admin login
-- Swagger UI
-- Local file storage under `wwwroot/uploads`
+Run `dotnet tool restore`. Supply configuration through environment variables or .NET User Secrets for `src/Zytonaa.Api`:
 
-## Main Endpoints
+- `ConnectionStrings__DefaultConnection`: an explicitly isolated SQL Server database.
+- `Database__UseSqlite=false`: required for SQL Server acceptance; existing Development configuration otherwise selects SQLite.
+- `Database__RunMigrationsOnStartup=true`: applies migrations and provisions the initial administrator. Production defaults to false; arrange migration/provisioning deliberately.
+- `Jwt__SigningKey`: a fresh random secret of at least 32 UTF-8 bytes; never commit it. Configure issuer/audience consistently.
+- `Admin__InitialEmail`, `Admin__InitialUsername`, `Admin__InitialPassword`: initial allowlisted administrator. Password: 12–128 characters; username: at most 100 characters without whitespace. Configure `Admin__AllowedEmails__0` etc. as appropriate. There is no default password.
 
-- `POST /api/auth/request-otp`
-- `POST /api/auth/verify-otp`
-- `POST /api/auth/refresh-token`
-- `GET /api/auth/me`
-- `GET /api/categories`, `GET /api/products`, `GET /api/news`, `GET /api/pdfs`
-- `GET /api/main-info`
-- `GET /api/live-edits?route=/about&lang=ar`
-- `POST /api/contact-messages`
-- `POST|PUT|DELETE /api/admin/categories`
-- `POST|PUT|DELETE /api/admin/products`
-- `POST|PUT|DELETE /api/admin/news`
-- `POST|PUT|DELETE /api/admin/pdfs`
-- `POST|PUT|DELETE /api/admin/live-edits`
-- `POST /api/admin/media`
-- `GET /api/admin/dashboard/overview`
+The seeder sets a password only when the initial administrator has no password hash. It sets `MustChangePassword=true`; restarting does not overwrite an existing password. Email-only admins cannot use password login until provisioned.
 
-## First Run
+Default launch profile: `http://localhost:5002`; Development Swagger: `/swagger`. Local Angular: `http://localhost:4200`. Use HTTPS outside local development. Refresh cookies are Secure outside Development and SameSite=Strict; cross-site deployment requires a deliberate cookie/origin design.
 
-1. Update `src/Zytonaa.Api/appsettings.json`:
-   - `ConnectionStrings:DefaultConnection`
-   - `Admin:InitialEmail`
-   - SMTP settings under `Email`
+## Isolated Step 6 target
 
-2. Set a local signing key using the existing .NET User Secrets configuration. Generate a fresh cryptographically random value of at least 32 UTF-8 bytes and replace the placeholder; never commit it:
+`scripts/Start-Step6Local.ps1` overrides the provider, connection, JWT settings and initial administrator to use only LocalDB instance `ZytonaaStep6Fresh`, database `ZytonaaStep6Fresh_Acceptance_20261210`, and reserved `example.invalid` email. Run it in a child shell:
 
 ```powershell
-dotnet user-secrets set "Jwt:SigningKey" "<random-secret-at-least-32-utf8-bytes>" --project src\Zytonaa.Api\Zytonaa.Api.csproj
-```
-
-3. Create/update the database:
-
-```powershell
-cd C:\Users\PC\Desktop\Zytonaa.Backend
+SqlLocalDB start ZytonaaStep6Fresh
 dotnet tool restore
-dotnet tool run dotnet-ef database update --project src\Zytonaa.Api\Zytonaa.Api.csproj --startup-project src\Zytonaa.Api\Zytonaa.Api.csproj
+powershell -NoProfile -File scripts/Start-Step6Local.ps1 -Mode Migrate
+powershell -NoProfile -File scripts/Start-Step6Local.ps1 -Mode Serve
 ```
 
-If the local tool command does not resolve on your SDK, this direct command also works:
+Supply `STEP6_INITIAL_PASSWORD` through your environment for interactive tests; otherwise the script generates a password protected with Windows DPAPI in ignored `.step6-local/initial-password.xml`. The test signing key is also DPAPI protected and stable across restarts. Acceptance uploads use `.step6-local/wwwroot`, separate from ordinary application uploads. These are local test settings; deployment secrets require separate provisioning. `-Mode Probe` disables migrations and supports only database-independent checks. Never target production.
+
+## Authentication and revocation
+
+See [API_ENDPOINTS_DOCUMENTATION.md](API_ENDPOINTS_DOCUMENTATION.md). First login returns a five-minute restricted setup token without admin permissions or a refresh cookie. Initial password change creates a normal session. Normal access tokens carry a hashed session identifier checked against the active database session on each authenticated request. Rotation invalidates the previous session's access and refresh tokens. Logout revokes the presented session; password change, password reset and account deactivation revoke prior sessions. Re-enabling an account cannot revive sessions revoked by deactivation.
+
+Older JWTs without session binding are rejected after this change; clients must refresh or log in again. Signing-key rotation invalidates access/setup JWTs but does not itself revoke stored refresh tokens. Do not restore OTP routes.
+
+## Verification
+
+Reusable real SQL/browser suites and sanitized fixture instructions are in [tests/step6-acceptance/README.md](tests/step6-acceptance/README.md). Run through `scripts/Invoke-Step6Acceptance.ps1`; generated state and secrets stay in ignored `.step6-local/`.
 
 ```powershell
-& $env:USERPROFILE\.nuget\packages\dotnet-ef\10.0.8\tools\net8.0\any\dotnet-ef.exe database update --project src\Zytonaa.Api\Zytonaa.Api.csproj --startup-project src\Zytonaa.Api\Zytonaa.Api.csproj
+dotnet build Zytonaa.Backend.slnx --configuration Release
+dotnet run --project tests/Zytonaa.SecurityChecks --configuration Release
+# Start the isolated Probe server in another shell first:
+powershell -NoProfile -File scripts/Test-Step6Probe.ps1
 ```
 
-4. Run the API:
+The original console security runner performs 25 unit/offline checks without a database. `dotnet test Zytonaa.Backend.slnx -c Release` now discovers the maintained security test project, including real SQL checks against the fixed isolated Step 6 LocalDB database; that database must be available. Uploads live under `wwwroot/uploads`; preserve that directory with SQL data. `/health` and `/health/live` check process liveness; `/health/ready` also checks database connectivity and returns minimal 503 responses when unavailable.
 
-```powershell
-dotnet run --project src\Zytonaa.Api\Zytonaa.Api.csproj
-```
+See [STEP6_READINESS_REPORT.md](STEP6_READINESS_REPORT.md) for executed results and release blockers.
 
-5. Open Swagger:
-
-```text
-https://localhost:5001/swagger
-```
-
-Configure SMTP credentials securely before requesting an OTP; the application sends OTPs through SMTP.
-
-## Signing key deployment and rotation
-
-The application requires `Jwt:SigningKey` at startup. It must be nonblank and at least 32 bytes when encoded as UTF-8. For deployment, generate a new cryptographically random secret and supply it through the hosting platform's secret settings as `Jwt__SigningKey` (for example, `Jwt__SigningKey=<random-secret-at-least-32-utf8-bytes>`). Keep the value out of source control and logs, and use the same value for all instances of the deployment.
-
-If the old key was ever used or exposed, rotate it:
-
-1. Generate a fresh random key and store it in the hosting secret settings. Coordinate updating and restarting all instances to use the new value.
-2. Existing access tokens, including password-change tokens, will fail signature validation after rotation. Users must authenticate again. Pending OTP codes were hashed with the old key and will no longer verify; request new codes.
-3. Refresh tokens are independently hashed and stored in the database, so key rotation does not revoke them. If existing sessions must be invalidated, separately arrange an authorized database operation to set `RevokedAtUtc` to the current UTC time for all unrevoked rows in `RefreshTokens`, and verify the operation. The existing logout endpoint revokes the presented token only. Without separate revocation, an existing refresh token can issue a new access token signed with the new key.
-
-## Angular Compatibility
-
-Admin multipart endpoints accept both the old Angular field names and the cleaner backend names:
-
-- Categories: `Name`, `Size`, `Image` or `NameAr`, `NameEn`, `DisplayOrder`, `IsActive`, `Image`
-- Products: `Name`, `Description`, `Image` or `NameAr`, `DescriptionAr`, etc.
-- News: `Title`, `Content`, `Author`, `Image` or `TitleAr`, `ContentAr`, etc.
-- PDFs: `Name`, `File` or `NameAr`, `NameEn`, `File`
-
-Public responses keep the Angular-friendly names: `name`, `desc`, `img`, `image`, `path`, `uploadDate`.
+Step 7 adds session transaction locks, full bounded raster decoding, atomic content/upload failure handling, browser headers and production configuration checks. Production requires explicit `AllowedHosts`, a provisioned SQL connection and JWT signing key. Logout revokes all sessions for the account. PDFs receive envelope validation; no malware scanner is configured. See [STEP7_SECURITY_REPORT.md](STEP7_SECURITY_REPORT.md) and [security acceptance instructions](tests/step7-acceptance/README.md) for executed checks, local-only launch options and deployment prerequisites. Backend lockfiles support `dotnet restore --locked-mode`.

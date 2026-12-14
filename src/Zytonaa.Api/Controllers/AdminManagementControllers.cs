@@ -91,9 +91,9 @@ public sealed class AdminLiveEditsController(ZytonaaDbContext db) : ControllerBa
 
     private static void Validate(LiveEditRequest request)
     {
-        if (!AllowedRoutes.Contains(request.Route)) throw new InvalidOperationException("Route is not allowed.");
-        if (!AllowedTypes.Contains(request.Type)) throw new InvalidOperationException("Type must be text or image.");
-        if (request.Selector.Length > 1500) throw new InvalidOperationException("Selector is too long.");
+        if (!AllowedRoutes.Contains(request.Route)) throw new RequestValidationException("Route is not allowed.");
+        if (!AllowedTypes.Contains(request.Type)) throw new RequestValidationException("Type must be text or image.");
+        if (request.Selector.Length > 1500) throw new RequestValidationException("Selector is too long.");
     }
 }
 

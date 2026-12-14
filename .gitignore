@@ -7,3 +7,17 @@
 *.db-wal
 backend.log
 backend-error.log
+.env
+.env.*
+!.env.example
+**/appsettings.Local.json
+**/secrets.json
+*.pfx
+*.p12
+/.step6-evidence/
+/.step7-evidence/
+/.step8-evidence/
+/.step8b-evidence/
+TestResults/
+**/node_modules/
+.step6-local/

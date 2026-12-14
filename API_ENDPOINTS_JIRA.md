@@ -1,4 +1,6 @@
-# Zytonaa Backend API Endpoints - Jira Tickets
+# Historical Zytonaa Backend API Planning
+
+> Historical planning input. OTP/authentication and readiness statements below are obsolete. Current implementation uses username/password, restricted initial password setup and HttpOnly refresh cookies. See [API_ENDPOINTS_DOCUMENTATION.md](API_ENDPOINTS_DOCUMENTATION.md) and STEP6_READINESS_REPORT.md.
 
 **Project:** Zytonaa Backend API  
 **Version:** 1.0  
@@ -79,7 +81,7 @@ Verify the OTP code and receive JWT access token and refresh token.
 **Response (200 OK):**
 ```json
 {
-  "accessToken": "eyJ0eXAiOiJKV1QiLCJhbGc...",
+  "accessToken": "<access-token>",
   "refreshToken": "base64_encoded_token",
   "expiresInSeconds": 3600,
   "user": {
@@ -124,7 +126,7 @@ Use a valid refresh token to get a new access token.
 **Response (200 OK):**
 ```json
 {
-  "accessToken": "eyJ0eXAiOiJKV1QiLCJhbGc...",
+  "accessToken": "<access-token>",
   "refreshToken": "base64_encoded_token",
   "expiresInSeconds": 3600,
   "user": {

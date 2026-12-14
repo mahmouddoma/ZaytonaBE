@@ -28,7 +28,7 @@ public sealed class SmtpEmailSender(IConfiguration configuration, ILogger<SmtpEm
 
         if (string.IsNullOrWhiteSpace(host) || host.Contains("example.com", StringComparison.OrdinalIgnoreCase))
         {
-            logger.LogWarning("SMTP is not configured. Cannot send OTP to {Email}.", email);
+            logger.LogWarning("SMTP is not configured.");
             await Task.CompletedTask;
             return false;
         }
@@ -37,7 +37,7 @@ public sealed class SmtpEmailSender(IConfiguration configuration, ILogger<SmtpEm
         var password = configuration["Email:SmtpPassword"];
         if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))
         {
-            logger.LogWarning("SMTP credentials are not configured. Cannot send OTP to {Email}.", email);
+            logger.LogWarning("SMTP credentials are not configured.");
             throw new InvalidOperationException("SMTP credentials are not configured. Add Email:SmtpUsername and Email:SmtpPassword.");
         }
 
@@ -64,7 +64,7 @@ public sealed class SmtpEmailSender(IConfiguration configuration, ILogger<SmtpEm
         }
         catch (SmtpException ex)
         {
-            logger.LogError(ex, "SMTP failed to send OTP to {Email}.", email);
+            logger.LogError("SMTP delivery failed ({ExceptionType}).", ex.GetType().Name);
             throw new InvalidOperationException("Email delivery failed. Check SMTP settings.");
         }
     }
@@ -88,7 +88,8 @@ public sealed class TokenService(IConfiguration configuration, SymmetricSecurity
             new Claim(ClaimTypes.Email, user.Email),
             new Claim(ClaimTypes.Name, user.DisplayName),
             new Claim(ClaimTypes.Role, user.RoleName),
-            new Claim("auth_method", "password")
+            new Claim("auth_method", "password"),
+            new Claim("session", HashToken(refreshToken))
         };
         claims.AddRange(AdminPermissions.All.Select(permission => new Claim("permission", permission)));
 
@@ -230,6 +231,9 @@ public sealed class AuthService(ZytonaaDbContext db, IEmailSender emailSender, I
     public async Task<AuthResponse> RefreshAsync(string refreshToken, string? ipAddress, CancellationToken cancellationToken)
     {
         var hash = tokenService.HashToken(refreshToken);
+        var owner = await db.RefreshTokens.AsNoTracking().Where(x => x.TokenHash == hash).Select(x => (Guid?)x.AdminUserId).FirstOrDefaultAsync(cancellationToken);
+        if (owner is null) throw new UnauthorizedAccessException("Invalid refresh token.");
+        await using var transaction = await AccountSessionLock.AcquireAsync(db, owner.Value, cancellationToken);
         var stored = await db.RefreshTokens.Include(x => x.AdminUser)
             .FirstOrDefaultAsync(x => x.TokenHash == hash, cancellationToken);
 
@@ -238,13 +242,19 @@ public sealed class AuthService(ZytonaaDbContext db, IEmailSender emailSender, I
             stored.RevokedAtUtc is not null ||
             stored.ExpiresAtUtc <= DateTime.UtcNow ||
             !stored.AdminUser.IsActive ||
+            stored.AdminUser.PasswordHash is null ||
+            stored.AdminUser.RoleName != "Admin" ||
             stored.AdminUser.MustChangePassword ||
             !AdminAccess.IsAllowedEmail(configuration, stored.AdminUser.Email))
         {
             throw new UnauthorizedAccessException("Invalid refresh token.");
         }
 
-        stored.RevokedAtUtc = DateTime.UtcNow;
+        // Consume once in SQL, including when requests race across API instances.
+        var consumed = await db.RefreshTokens
+            .Where(x => x.Id == stored.Id && x.RevokedAtUtc == null && x.ExpiresAtUtc > DateTime.UtcNow)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.RevokedAtUtc, DateTime.UtcNow), cancellationToken);
+        if (consumed != 1) throw new UnauthorizedAccessException("Invalid refresh token.");
         var newToken = tokenService.CreateRefreshToken();
         db.RefreshTokens.Add(new RefreshToken
         {
@@ -255,17 +265,22 @@ public sealed class AuthService(ZytonaaDbContext db, IEmailSender emailSender, I
         });
 
         await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return tokenService.CreateAuthResponse(stored.AdminUser, newToken);
     }
 
     public async Task LogoutAsync(string refreshToken, CancellationToken cancellationToken)
     {
         var hash = tokenService.HashToken(refreshToken);
-        var stored = await db.RefreshTokens.FirstOrDefaultAsync(x => x.TokenHash == hash, cancellationToken);
-        if (stored is not null)
+        var owner = await db.RefreshTokens.AsNoTracking().Where(x => x.TokenHash == hash).Select(x => (Guid?)x.AdminUserId).FirstOrDefaultAsync(cancellationToken);
+        if (owner is not null)
         {
-            stored.RevokedAtUtc = DateTime.UtcNow;
-            await db.SaveChangesAsync(cancellationToken);
+            await using var transaction = await AccountSessionLock.AcquireAsync(db, owner.Value, cancellationToken);
+            // Logout invalidates the account's browser sessions, including a rotation
+            // that completed just before this request acquired the account lock.
+            await db.RefreshTokens.Where(x => x.AdminUserId == owner.Value && x.RevokedAtUtc == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.RevokedAtUtc, DateTime.UtcNow), cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
         }
     }
 

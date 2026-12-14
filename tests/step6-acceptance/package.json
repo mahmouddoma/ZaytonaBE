@@ -1,0 +1,9 @@
+{
+  "name": "zytonaa-step6-acceptance",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Local SQL-backed acceptance only",
+  "devDependencies": {
+    "playwright": "1.66.0"
+  }
+}

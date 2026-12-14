@@ -66,7 +66,7 @@ public sealed class ZytonaaDbContext(DbContextOptions<ZytonaaDbContext> options)
             entity.Property(x => x.DescriptionAr).IsRequired();
             entity.Property(x => x.ImageUrl).HasMaxLength(1000);
             entity.HasIndex(x => x.CategoryId);
-            entity.HasIndex(x => new { x.IsActive, x.DisplayOrder });
+            entity.HasIndex(x => new { x.IsActive, x.DisplayOrder, x.NameAr });
         });
 
         modelBuilder.Entity<NewsArticle>(entity =>

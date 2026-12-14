@@ -345,7 +345,7 @@ internal static class ControllerHelpers
     public static string Required(string? value, string fieldName)
     {
         value = Localization.CleanText(value);
-        return string.IsNullOrWhiteSpace(value) ? throw new InvalidOperationException($"{fieldName} is required.") : value;
+        return string.IsNullOrWhiteSpace(value) ? throw new RequestValidationException($"{fieldName} is required.") : value;
     }
 
     public static async Task<PagedResult<TResult>> ToPagedAsync<TSource, TResult>(this IQueryable<TSource> query, int page, int pageSize, Func<TSource, TResult> map, CancellationToken cancellationToken)

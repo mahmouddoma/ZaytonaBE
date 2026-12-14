@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
+using Zytonaa.Api.Services;
 
 namespace Zytonaa.Api.Security;
 
@@ -60,7 +61,7 @@ public static class AdminAccess
         email = email.Trim().ToLowerInvariant();
         if (string.IsNullOrWhiteSpace(email) || !email.Contains('@') || email.Length > 256)
         {
-            throw new InvalidOperationException("A valid admin email is required.");
+            throw new RequestValidationException("A valid admin email is required.");
         }
 
         return email;

@@ -25,12 +25,28 @@ public sealed class AuthController(IAuthService authService, ITokenService token
     public async Task<IActionResult> Login(PasswordLoginRequest request, CancellationToken cancellationToken)
     {
         var username = (request.Username ?? "").Trim().ToLowerInvariant();
+        var owner = await db.AdminUsers.AsNoTracking().Where(x => x.Username == username).Select(x => (Guid?)x.Id).FirstOrDefaultAsync(cancellationToken);
+        if (owner is null) return Unauthorized(new { message = "Invalid username or password." });
+        await using var transaction = await AccountSessionLock.AcquireAsync(db, owner.Value, cancellationToken);
         var user = await db.AdminUsers.FirstOrDefaultAsync(x => x.Username == username, cancellationToken);
-        if (user is null || !user.IsActive || !AdminAccess.IsAllowedEmail(configuration, user.Email) || user.PasswordHash is null || string.IsNullOrEmpty(request.Password) || request.Password.Length > 128 || hasher.VerifyHashedPassword(user, user.PasswordHash, request.Password) == PasswordVerificationResult.Failed)
+        var verification = user is not null && user.PasswordHash is not null && request.Password is { Length: > 0 and <= 128 }
+            ? hasher.VerifyHashedPassword(user, user.PasswordHash, request.Password) : PasswordVerificationResult.Failed;
+        if (user is null || !user.IsActive || user.RoleName != "Admin" || !AdminAccess.IsAllowedEmail(configuration, user.Email) || verification == PasswordVerificationResult.Failed)
             return Unauthorized(new { message = "Invalid username or password." });
+        if (verification == PasswordVerificationResult.SuccessRehashNeeded)
+        {
+            user.PasswordHash = hasher.HashPassword(user, request.Password);
+            await db.SaveChangesAsync(cancellationToken);
+        }
         if (user.MustChangePassword)
-            return Ok(new { requiresPasswordChange = true, accessToken = CreateChangeToken(user) });
-        return await CreateSession(user, cancellationToken);
+        {
+            var setup = Ok(new { requiresPasswordChange = true, accessToken = CreateChangeToken(user) });
+            await transaction.CommitAsync(cancellationToken);
+            return setup;
+        }
+        var result = await CreateSession(user, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return result;
     }
 
     [Authorize]
@@ -38,15 +54,18 @@ public sealed class AuthController(IAuthService authService, ITokenService token
     public async Task<IActionResult> ChangeInitialPassword(ChangePasswordRequest request, CancellationToken cancellationToken)
     {
         if (User.FindFirstValue("scope") != "change_password" || !Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id)) return Forbid();
+        await using var transaction = await AccountSessionLock.AcquireAsync(db, id, cancellationToken);
         var user = await db.AdminUsers.FirstOrDefaultAsync(x => x.Id == id && x.IsActive && x.MustChangePassword, cancellationToken);
-        if (user?.PasswordHash is null || string.IsNullOrEmpty(request.CurrentPassword) || hasher.VerifyHashedPassword(user, user.PasswordHash, request.CurrentPassword) == PasswordVerificationResult.Failed) return Unauthorized();
+        if (user?.PasswordHash is null || User.FindFirstValue("password_version") != tokens.HashToken(user.PasswordHash) || string.IsNullOrEmpty(request.CurrentPassword) || request.CurrentPassword.Length > 128 || hasher.VerifyHashedPassword(user, user.PasswordHash, request.CurrentPassword) == PasswordVerificationResult.Failed) return Unauthorized();
         if (string.IsNullOrWhiteSpace(request.NewPassword) || request.NewPassword.Length < 12 || request.NewPassword.Length > 128 || request.NewPassword == request.CurrentPassword)
             return BadRequest(new { message = "The new password must be different and contain 12 to 128 characters." });
         user.PasswordHash = hasher.HashPassword(user, request.NewPassword);
         user.MustChangePassword = false;
         foreach (var old in await db.RefreshTokens.Where(x => x.AdminUserId == id && x.RevokedAtUtc == null).ToListAsync(cancellationToken)) old.RevokedAtUtc = DateTime.UtcNow;
         await db.SaveChangesAsync(cancellationToken);
-        return await CreateSession(user, cancellationToken);
+        var result = await CreateSession(user, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return result;
     }
 
     [HttpPost("refresh-token")]
@@ -56,6 +75,26 @@ public sealed class AuthController(IAuthService authService, ITokenService token
         var response = await authService.RefreshAsync(token, HttpContext.Connection.RemoteIpAddress?.ToString(), cancellationToken);
         SetRefreshCookie(response.RefreshToken);
         return Ok(new { response.AccessToken, response.ExpiresInSeconds, response.User, requiresPasswordChange = false });
+    }
+
+    [Authorize(Policy = AuthPolicies.AdminOnly)]
+    [HttpPost("change-password")]
+    public async Task<IActionResult> ChangePassword(ChangePasswordRequest request, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id)) return Unauthorized();
+        await using var transaction = await AccountSessionLock.AcquireAsync(db, id, cancellationToken);
+        var session = User.FindFirstValue("session");
+        if (!await db.RefreshTokens.AnyAsync(x => x.AdminUserId == id && x.TokenHash == session && x.RevokedAtUtc == null && x.ExpiresAtUtc > DateTime.UtcNow, cancellationToken)) return Unauthorized();
+        var user = await db.AdminUsers.FirstOrDefaultAsync(x => x.Id == id && x.IsActive && !x.MustChangePassword, cancellationToken);
+        if (user?.PasswordHash is null || string.IsNullOrEmpty(request.CurrentPassword) || request.CurrentPassword.Length > 128 || hasher.VerifyHashedPassword(user, user.PasswordHash, request.CurrentPassword) == PasswordVerificationResult.Failed) return Unauthorized();
+        if (string.IsNullOrWhiteSpace(request.NewPassword) || request.NewPassword.Length < 12 || request.NewPassword.Length > 128 || request.NewPassword == request.CurrentPassword)
+            return BadRequest(new { message = "The new password must be different and contain 12 to 128 characters." });
+        user.PasswordHash = hasher.HashPassword(user, request.NewPassword);
+        foreach (var old in await db.RefreshTokens.Where(x => x.AdminUserId == id && x.RevokedAtUtc == null).ToListAsync(cancellationToken)) old.RevokedAtUtc = DateTime.UtcNow;
+        await db.SaveChangesAsync(cancellationToken);
+        var result = await CreateSession(user, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return result;
     }
 
     [Authorize(Policy = AuthPolicies.AdminOnly)]
@@ -89,7 +128,7 @@ public sealed class AuthController(IAuthService authService, ITokenService token
 
     private string CreateChangeToken(AdminUser user)
     {
-        var claims = new[] { new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()), new Claim(ClaimTypes.Email, user.Email), new Claim("scope", "change_password"), new Claim("auth_method", "password") };
+        var claims = new[] { new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()), new Claim(ClaimTypes.Email, user.Email), new Claim("scope", "change_password"), new Claim("auth_method", "password"), new Claim("password_version", tokens.HashToken(user.PasswordHash!)) };
         return new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(configuration["Jwt:Issuer"], configuration["Jwt:Audience"], claims, expires: DateTime.UtcNow.AddMinutes(5), signingCredentials: new SigningCredentials(signingKey, SecurityAlgorithms.HmacSha256)));
     }
     private bool HasCsrfHeader() => Request.Headers["X-Zytonaa-Request"] == "1";

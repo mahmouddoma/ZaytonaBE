@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Zytonaa.Api.DTOs;
+using Zytonaa.Api.Services;
 
 namespace Zytonaa.Api.Middleware;
 
@@ -15,7 +16,8 @@ public sealed class ExceptionHandlingMiddleware(RequestDelegate next, ILogger<Ex
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Unhandled API error");
+            logger.LogError("API failure {ExceptionType}; request {RequestId}", ex.GetType().Name, context.TraceIdentifier);
+            if (context.Response.HasStarted) throw;
             await WriteErrorAsync(context, ex);
         }
     }
@@ -26,8 +28,10 @@ public sealed class ExceptionHandlingMiddleware(RequestDelegate next, ILogger<Ex
         {
             UnauthorizedAccessException => HttpStatusCode.Unauthorized,
             KeyNotFoundException => HttpStatusCode.NotFound,
-            InvalidOperationException when ex.Message.Contains("Too many", StringComparison.OrdinalIgnoreCase) => (HttpStatusCode)429,
-            InvalidOperationException => HttpStatusCode.BadRequest,
+            RequestValidationException when ex.Message.Contains("Too many", StringComparison.OrdinalIgnoreCase) => (HttpStatusCode)429,
+            RequestValidationException => HttpStatusCode.BadRequest,
+            BadHttpRequestException => HttpStatusCode.BadRequest,
+            JsonException => HttpStatusCode.BadRequest,
             DbUpdateException => HttpStatusCode.BadRequest,
             _ => HttpStatusCode.InternalServerError
         };
@@ -38,7 +42,13 @@ public sealed class ExceptionHandlingMiddleware(RequestDelegate next, ILogger<Ex
         var response = new ApiResponse<object>
         {
             Success = false,
-            Message = status == HttpStatusCode.InternalServerError ? "Unexpected server error." : ex.Message
+            Message = ex is RequestValidationException ? ex.Message : ex is DbUpdateException ? "The change could not be saved. Check the submitted values." : status switch
+            {
+                HttpStatusCode.Unauthorized => "Authentication required.",
+                HttpStatusCode.NotFound => "Resource not found.",
+                HttpStatusCode.BadRequest => "Invalid request.",
+                _ => "Unexpected server error."
+            }
         };
 
         await context.Response.WriteAsync(JsonSerializer.Serialize(response, new JsonSerializerOptions(JsonSerializerDefaults.Web)));

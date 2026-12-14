@@ -1,4 +1,4 @@
-﻿using System.Security.Claims;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -7,6 +7,7 @@ using Zytonaa.Api.Data;
 using Zytonaa.Api.DTOs;
 using Zytonaa.Api.Entities;
 using Zytonaa.Api.Security;
+using Zytonaa.Api.Services;
 
 namespace Zytonaa.Api.Controllers;
 
@@ -81,6 +82,7 @@ public sealed class AdminUsersController(ZytonaaDbContext db, IConfiguration con
     [HttpPut("{id:guid}")]
     public async Task<ActionResult<AdminUserManagementDto>> Update(Guid id, AdminUserUpsertRequest request, CancellationToken cancellationToken)
     {
+        await using var transaction = await AccountSessionLock.AcquireAsync(db, id, cancellationToken);
         var user = await db.AdminUsers.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (user is null) return NotFound();
 
@@ -97,6 +99,12 @@ public sealed class AdminUsersController(ZytonaaDbContext db, IConfiguration con
         user.Username = username;
         user.DisplayName = displayName;
         user.IsActive = request.IsActive;
+        // Deactivation must remain a revocation after the account is re-enabled.
+        if (!request.IsActive)
+        {
+            var sessions = await db.RefreshTokens.Where(x => x.AdminUserId == id && x.RevokedAtUtc == null).ToListAsync(cancellationToken);
+            foreach (var session in sessions) session.RevokedAtUtc = DateTime.UtcNow;
+        }
         if (!string.IsNullOrEmpty(request.TemporaryPassword))
         {
             if (request.TemporaryPassword.Length < 12 || request.TemporaryPassword.Length > 128) return BadRequest("Temporary password must contain 12 to 128 characters.");
@@ -108,6 +116,7 @@ public sealed class AdminUsersController(ZytonaaDbContext db, IConfiguration con
         user.UpdatedAtUtc = DateTime.UtcNow;
 
         await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return Ok(ToDto(user));
     }
 
@@ -148,7 +157,7 @@ public sealed class AdminUsersController(ZytonaaDbContext db, IConfiguration con
     private static string NormalizeUsername(string? value)
     {
         var username = Required(value, "Username").ToLowerInvariant();
-        if (username.Length > 100 || username.Any(char.IsWhiteSpace)) throw new InvalidOperationException("Username must be at most 100 characters and contain no spaces.");
+        if (username.Length > 100 || username.Any(char.IsWhiteSpace)) throw new RequestValidationException("Username must be at most 100 characters and contain no spaces.");
         return username;
     }
 
@@ -161,12 +170,12 @@ public sealed class AdminUsersController(ZytonaaDbContext db, IConfiguration con
     {
         if (!AdminAccess.IsAllowedEmail(configuration, email))
         {
-            throw new InvalidOperationException("Only configured admin emails can be managed.");
+            throw new RequestValidationException("Only configured admin emails can be managed.");
         }
     }
 
     private static string Required(string? value, string fieldName)
     {
-        return string.IsNullOrWhiteSpace(value) ? throw new InvalidOperationException($"{fieldName} is required.") : value.Trim();
+        return string.IsNullOrWhiteSpace(value) ? throw new RequestValidationException($"{fieldName} is required.") : value.Trim();
     }
 }

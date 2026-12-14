@@ -659,7 +659,7 @@ namespace Zytonaa.Api.Data.Migrations
 
                     b.HasIndex("CategoryId");
 
-                    b.HasIndex("IsActive", "DisplayOrder");
+                    b.HasIndex("IsActive", "DisplayOrder", "NameAr");
 
                     b.ToTable("Products");
                 });

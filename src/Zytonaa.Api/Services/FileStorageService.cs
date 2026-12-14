@@ -12,7 +12,7 @@ public interface IFileStorageService
     Task<MediaFileDto> SaveAsync(IFormFile file, string kind, ClaimsPrincipal? user, CancellationToken cancellationToken);
 }
 
-public sealed class FileStorageService(IConfiguration configuration, IWebHostEnvironment environment, ZytonaaDbContext db) : IFileStorageService
+public sealed class FileStorageService(IConfiguration configuration, IWebHostEnvironment environment, ZytonaaDbContext db, UploadTracker? uploads = null) : IFileStorageService
 {
     private static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase) { ".jpg", ".jpeg", ".png", ".webp" };
     private static readonly HashSet<string> ImageMimeTypes = new(StringComparer.OrdinalIgnoreCase) { "image/jpeg", "image/jpg", "image/png", "image/webp" };
@@ -21,41 +21,43 @@ public sealed class FileStorageService(IConfiguration configuration, IWebHostEnv
     {
         if (file.Length == 0)
         {
-            throw new InvalidOperationException("Empty files are not allowed.");
+            throw new RequestValidationException("Empty files are not allowed.");
         }
 
         var normalizedKind = string.IsNullOrWhiteSpace(kind) ? "Image" : kind.Trim();
         var extension = Path.GetExtension(file.FileName);
         if (string.IsNullOrWhiteSpace(extension))
         {
-            throw new InvalidOperationException("File extension is required.");
+            throw new RequestValidationException("File extension is required.");
         }
 
-        var isPdf = normalizedKind.Equals("Pdf", StringComparison.OrdinalIgnoreCase) || extension.Equals(".pdf", StringComparison.OrdinalIgnoreCase);
+        var isPdf = normalizedKind.Equals("Pdf", StringComparison.OrdinalIgnoreCase);
         var maxMb = isPdf ? configuration.GetValue("FileStorage:MaxPdfMb", 20) : configuration.GetValue("FileStorage:MaxImageMb", 5);
 
         if (file.Length > maxMb * 1024L * 1024L)
         {
-            throw new InvalidOperationException($"File exceeds {maxMb}MB.");
+            throw new RequestValidationException($"File exceeds {maxMb}MB.");
         }
 
         var contentType = file.ContentType.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? string.Empty;
-        var signature = await ReadSignatureAsync(file, cancellationToken);
+        // Validate and persist the same bounded snapshot; never reopen attacker input.
+        var signature = await ReadContentAsync(file, maxMb * 1024L * 1024L, cancellationToken);
 
         if (isPdf)
         {
             if (!extension.Equals(".pdf", StringComparison.OrdinalIgnoreCase) || !contentType.Equals("application/pdf", StringComparison.OrdinalIgnoreCase) || !IsPdf(signature))
             {
-                throw new InvalidOperationException("Only PDF files are allowed for this upload.");
+                throw new RequestValidationException("Only PDF files are allowed for this upload.");
             }
+            UploadValidation.ValidatePdf(signature);
         }
         else if (!ImageExtensions.Contains(extension) || !ImageMimeTypes.Contains(contentType) || !IsKnownImage(signature, extension))
         {
-            throw new InvalidOperationException("Only JPG, PNG, and WebP images are allowed.");
+            throw new RequestValidationException("Only JPG, PNG, and WebP images are allowed.");
         }
         else
         {
-            ValidateImageDimensions(signature);
+            await UploadValidation.ValidateImageAsync(signature, extension, contentType, configuration, cancellationToken);
         }
 
         var folderName = isPdf ? "pdfs" : "images";
@@ -67,11 +69,6 @@ public sealed class FileStorageService(IConfiguration configuration, IWebHostEnv
         var safeOriginal = Regex.Replace(Path.GetFileName(file.FileName), "[^a-zA-Z0-9_.-]", "-");
         var storedFileName = $"{Guid.NewGuid():N}{extension.ToLowerInvariant()}";
         var physicalPath = Path.Combine(root, storedFileName);
-
-        await using (var stream = File.Create(physicalPath))
-        {
-            await file.CopyToAsync(stream, cancellationToken);
-        }
 
         var url = "/" + Path.Combine(relativeFolder, storedFileName).Replace('\\', '/');
         var adminId = TryGetAdminId(user);
@@ -86,18 +83,37 @@ public sealed class FileStorageService(IConfiguration configuration, IWebHostEnv
             CreatedByAdminUserId = adminId
         };
 
-        db.MediaFiles.Add(media);
-        await db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await using (var stream = new FileStream(physicalPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                await stream.WriteAsync(signature, cancellationToken);
+            db.MediaFiles.Add(media);
+            await db.SaveChangesAsync(cancellationToken);
+            uploads?.Paths.Add(physicalPath);
+        }
+        catch
+        {
+            db.Entry(media).State = Microsoft.EntityFrameworkCore.EntityState.Detached;
+            if (File.Exists(physicalPath)) File.Delete(physicalPath);
+            throw;
+        }
 
         return new MediaFileDto(media.Id, media.Url, media.OriginalFileName, media.MimeType, media.SizeBytes, media.Kind);
     }
 
-    private static async Task<byte[]> ReadSignatureAsync(IFormFile file, CancellationToken cancellationToken)
+    private static async Task<byte[]> ReadContentAsync(IFormFile file, long limit, CancellationToken cancellationToken)
     {
-        var buffer = new byte[Math.Min(4096, (int)Math.Min(file.Length, 4096))];
+        using var content = new MemoryStream();
+        var buffer = new byte[81920];
         await using var stream = file.OpenReadStream();
-        var read = await stream.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken);
-        return buffer[..read];
+        int read;
+        while ((read = await stream.ReadAsync(buffer, cancellationToken)) > 0)
+        {
+            if (content.Length + read > limit) throw new RequestValidationException("File size limit exceeded.");
+            await content.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+        }
+        if (content.Length != file.Length) throw new RequestValidationException("File length mismatch.");
+        return content.ToArray();
     }
 
     private static bool IsPdf(ReadOnlySpan<byte> bytes)
@@ -144,80 +160,6 @@ public sealed class FileStorageService(IConfiguration configuration, IWebHostEnv
         }
 
         return false;
-    }
-
-    private void ValidateImageDimensions(ReadOnlySpan<byte> bytes)
-    {
-        var maxWidth = configuration.GetValue("FileStorage:MaxImageWidth", 4096);
-        var maxHeight = configuration.GetValue("FileStorage:MaxImageHeight", 4096);
-        var dimensions = TryGetImageDimensions(bytes);
-
-        if (dimensions is null)
-        {
-            return;
-        }
-
-        var (width, height) = dimensions.Value;
-        if (width > maxWidth || height > maxHeight)
-        {
-            throw new InvalidOperationException($"Image dimensions exceed {maxWidth}x{maxHeight}px.");
-        }
-    }
-
-    private static (int Width, int Height)? TryGetImageDimensions(ReadOnlySpan<byte> bytes)
-    {
-        if (bytes.Length >= 24 &&
-            bytes[0] == 0x89 &&
-            bytes[1] == 0x50 &&
-            bytes[2] == 0x4E &&
-            bytes[3] == 0x47)
-        {
-            return (
-                BinaryPrimitives.ReadInt32BigEndian(bytes[16..20]),
-                BinaryPrimitives.ReadInt32BigEndian(bytes[20..24]));
-        }
-
-        if (bytes.Length >= 4 && bytes[0] == 0xFF && bytes[1] == 0xD8)
-        {
-            var index = 2;
-            while (index + 9 < bytes.Length)
-            {
-                if (bytes[index] != 0xFF)
-                {
-                    index++;
-                    continue;
-                }
-
-                var marker = bytes[index + 1];
-                if (marker == 0xC0 || marker == 0xC1 || marker == 0xC2 || marker == 0xC3 || marker == 0xC5 || marker == 0xC6 || marker == 0xC7 || marker == 0xC9 || marker == 0xCA || marker == 0xCB || marker == 0xCD || marker == 0xCE || marker == 0xCF)
-                {
-                    return (
-                        BinaryPrimitives.ReadUInt16BigEndian(bytes[(index + 7)..(index + 9)]),
-                        BinaryPrimitives.ReadUInt16BigEndian(bytes[(index + 5)..(index + 7)]));
-                }
-
-                if (marker == 0xD8 || marker == 0xD9)
-                {
-                    index += 2;
-                    continue;
-                }
-
-                if (index + 4 >= bytes.Length)
-                {
-                    break;
-                }
-
-                var segmentLength = BinaryPrimitives.ReadUInt16BigEndian(bytes[(index + 2)..(index + 4)]);
-                if (segmentLength < 2)
-                {
-                    break;
-                }
-
-                index += 2 + segmentLength;
-            }
-        }
-
-        return null;
     }
 
     private static Guid? TryGetAdminId(ClaimsPrincipal? user)
