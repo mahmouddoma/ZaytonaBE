@@ -32,7 +32,8 @@ public sealed class AdminUsersController(ZytonaaDbContext db, IConfiguration con
                 x.CreatedAtUtc,
                 x.UpdatedAtUtc,
                 x.LastLoginAtUtc,
-                x.Username))
+                x.Username,
+                x.Version))
             .ToListAsync(cancellationToken);
 
         return Ok(users);
@@ -82,9 +83,12 @@ public sealed class AdminUsersController(ZytonaaDbContext db, IConfiguration con
     [HttpPut("{id:guid}")]
     public async Task<ActionResult<AdminUserManagementDto>> Update(Guid id, AdminUserUpsertRequest request, CancellationToken cancellationToken)
     {
+        var expected = Request.Headers["X-Account-Version"].ToString();
+        if (string.IsNullOrWhiteSpace(expected)) return StatusCode(428, new { code = "account_version_required" });
         await using var transaction = await AccountSessionLock.AcquireManagementAsync(db, id, cancellationToken);
         var user = await db.AdminUsers.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (user is null) return NotFound();
+        if (expected != Convert.ToBase64String(user.Version)) return Conflict(new { code = "account_version_conflict" });
 
         if (user.IsActive && !request.IsActive && await db.AdminUsers.CountAsync(x => x.IsActive, cancellationToken) <= 1)
             return BadRequest("At least one active admin must remain.");
@@ -118,7 +122,8 @@ public sealed class AdminUsersController(ZytonaaDbContext db, IConfiguration con
         }
         user.UpdatedAtUtc = DateTime.UtcNow;
 
-        await db.SaveChangesAsync(cancellationToken);
+        try { await db.SaveChangesAsync(cancellationToken); }
+        catch (DbUpdateConcurrencyException) { return Conflict(new { code = "account_version_conflict" }); }
         await transaction.CommitAsync(cancellationToken);
         return Ok(ToDto(user));
     }
@@ -132,9 +137,12 @@ public sealed class AdminUsersController(ZytonaaDbContext db, IConfiguration con
             return BadRequest("You cannot delete your own admin account while logged in.");
         }
 
+        var expected = Request.Headers["X-Account-Version"].ToString();
+        if (string.IsNullOrWhiteSpace(expected)) return StatusCode(428, new { code = "account_version_required" });
         await using var transaction = await AccountSessionLock.AcquireManagementAsync(db, id, cancellationToken);
         var user = await db.AdminUsers.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (user is null) return NotFound();
+        if (expected != Convert.ToBase64String(user.Version)) return Conflict(new { code = "account_version_conflict" });
 
         if (user.IsActive && await db.AdminUsers.CountAsync(x => x.IsActive, cancellationToken) <= 1)
         {
@@ -142,7 +150,8 @@ public sealed class AdminUsersController(ZytonaaDbContext db, IConfiguration con
         }
 
         db.AdminUsers.Remove(user);
-        await db.SaveChangesAsync(cancellationToken);
+        try { await db.SaveChangesAsync(cancellationToken); }
+        catch (DbUpdateConcurrencyException) { return Conflict(new { code = "account_version_conflict" }); }
         await transaction.CommitAsync(cancellationToken);
         return NoContent();
     }
@@ -156,7 +165,8 @@ public sealed class AdminUsersController(ZytonaaDbContext db, IConfiguration con
         user.CreatedAtUtc,
         user.UpdatedAtUtc,
         user.LastLoginAtUtc,
-        user.Username);
+        user.Username,
+        user.Version);
 
     private static string NormalizeUsername(string? value)
     {

@@ -21,10 +21,33 @@ public sealed class ZytonaaDbContext(DbContextOptions<ZytonaaDbContext> options)
     public DbSet<MediaFile> MediaFiles => Set<MediaFile>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
 
+    // SQLite is used for local development only; SQL Server generates rowversion itself.
+    private void AdvanceSqliteVersions()
+    {
+        if (!Database.IsSqlite()) return;
+        ChangeTracker.DetectChanges();
+        foreach (var entry in ChangeTracker.Entries<AdminUser>().Where(x => x.State is EntityState.Added or EntityState.Modified))
+            entry.Entity.Version = System.Security.Cryptography.RandomNumberGenerator.GetBytes(8);
+    }
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        AdvanceSqliteVersions();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        AdvanceSqliteVersions();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<AdminUser>(entity =>
         {
+            if (Database.IsSqlite()) entity.Property(x => x.Version).IsConcurrencyToken().ValueGeneratedNever();
+            else entity.Property(x => x.Version).IsRowVersion();
             entity.HasIndex(x => x.Email).IsUnique();
             entity.HasIndex(x => x.Username).IsUnique().HasFilter("[Username] IS NOT NULL");
             entity.Property(x => x.Username).HasMaxLength(100);

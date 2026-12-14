@@ -77,6 +77,7 @@ public class AdminLifecycleHttpTests
         public static async Task<HttpResponseMessage> Send(HttpClient client, string token, AdminUser target, bool delete)
         {
             using var req = new HttpRequestMessage(delete ? HttpMethod.Delete : HttpMethod.Put, "/api/admin/users/" + target.Id);
+            req.Headers.Add("X-Account-Version", Convert.ToBase64String(target.Version));
             if (token.Length > 0) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
             if (!delete) req.Content = JsonContent.Create(new { target.Email, target.Username, target.DisplayName, IsActive = false });
             return await client.SendAsync(req);
@@ -101,6 +102,20 @@ public class AdminLifecycleHttpTests
         Assert.Null((await db.RefreshTokens.SingleAsync(x => x.AdminUserId == f.A.Id)).RevokedAtUtc);
         Assert.NotNull((await db.RefreshTokens.SingleAsync(x => x.AdminUserId == f.B.Id)).RevokedAtUtc);
         Assert.Single(await db.AuditLogs.Where(x => x.Action.StartsWith("PUT /api/admin/users/")).ToListAsync());
+    }
+
+    [Fact]
+    public async Task HttpRejectsMissingAndStaleVersionsAcrossHosts()
+    {
+        await using var f = new Fixture(); await f.Start();
+        using var missing = new HttpRequestMessage(HttpMethod.Delete, "/api/admin/users/" + f.B.Id);
+        missing.Headers.Authorization = new AuthenticationHeaderValue("Bearer", f.TokenA);
+        Assert.Equal((HttpStatusCode)428, (await f.First.SendAsync(missing)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Fixture.Send(f.First, f.TokenA, f.B, false)).StatusCode);
+        var conflict = await Fixture.Send(f.Second, f.TokenA, f.B, false);
+        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+        Assert.Contains("account_version_conflict", await conflict.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.Conflict, (await Fixture.Send(f.Second, f.TokenA, f.B, true)).StatusCode);
     }
 
     [Fact]

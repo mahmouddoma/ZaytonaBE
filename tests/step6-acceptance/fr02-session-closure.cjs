@@ -1,0 +1,22 @@
+﻿const assert=require('node:assert/strict'),crypto=require('node:crypto'),{chromium}=require('playwright');
+const root='http://localhost:4200',api='http://localhost:5002/api',password=process.env.STEP6_CURRENT_PASSWORD,key=process.env.STEP6_SIGNING_KEY;
+if(!password||!key)throw Error('Use the isolated DPAPI wrapper');
+(async()=>{const browser=await chromium.launch({channel:'chrome',headless:true});try{const context=await browser.newContext();const a=await context.newPage(),b=await context.newPage();
+ async function login(page){await page.goto(root+'/admin/login');await page.locator('#username').fill('step6-local-admin');await page.locator('#password').fill(password);await page.locator('.login-btn').click();await page.waitForURL('**/admin/overview');}
+ await login(a);await b.goto(root+'/admin/users',{waitUntil:'networkidle'});const oldToken=JSON.parse(await a.evaluate(()=>localStorage.getItem('auth_token')));const cookie=(await context.cookies()).map(c=>c.name+'='+c.value).join('; ');assert.ok(cookie);
+ let release,captured;const gate=new Promise(r=>release=r),ready=new Promise(r=>captured=r);await b.route('**/api/admin/users',async route=>{if(route.request().method()==='GET'){const response=await route.fetch();captured();await gate;await route.fulfill({response}).catch(()=>{});}else await route.continue();},{times:1});
+ const pending=b.reload().catch(()=>{});await ready;const logout=a.waitForResponse(r=>r.url()===api+'/auth/logout'&&r.request().method()==='POST');await a.locator('.logout-btn').click();assert.equal((await logout).status(),204);await b.waitForURL('**/admin/login');release();await pending;
+ for(const p of [a,b]){assert.equal(await p.evaluate(()=>localStorage.getItem('auth_token')),null);assert.equal(await p.evaluate(()=>localStorage.getItem('auth_user')),null);}
+ assert.equal((await fetch(api+'/auth/me',{headers:{Authorization:'Bearer '+oldToken}})).status,401);
+ assert.equal((await fetch(api+'/auth/refresh-token',{method:'POST',headers:{Cookie:cookie,'X-Zytonaa-Request':'1'}})).status,401);
+ assert.equal((await fetch(api+'/admin/users/00000000-0000-0000-0000-000000000001',{method:'PUT',headers:{Authorization:'Bearer '+oldToken,'Content-Type':'application/json'},body:'{}'})).status,401);
+ assert.equal(await b.evaluate(()=>localStorage.getItem('auth_token')),null);console.log('PASS explicit logout clears both tabs, revokes sessions, blocks writes and ignores delayed response');
+ await login(a);const token=JSON.parse(await a.evaluate(()=>localStorage.getItem('auth_token'))),parts=token.split('.'),claims=JSON.parse(Buffer.from(parts[1],'base64url'));claims.exp=Math.floor(Date.now()/1000)+25;const payload=Buffer.from(JSON.stringify(claims)).toString('base64url');const signed=parts[0]+'.'+payload+'.'+crypto.createHmac('sha256',key).update(parts[0]+'.'+payload).digest('base64url');
+ assert.equal((await fetch(api+'/auth/me',{headers:{Authorization:'Bearer '+signed}})).status,200);await a.evaluate(t=>localStorage.setItem('auth_token',JSON.stringify(t)),signed);await a.goto(root+'/admin/users',{waitUntil:'networkidle'});await a.locator('.add-btn').click();await a.locator('[name=displayName]').fill('FR02 expiry draft');
+ let writes=0,refreshes=0;a.on('request',r=>{if(r.url().startsWith(api+'/admin/')&&['POST','PUT','DELETE'].includes(r.method()))writes++;if(r.url()===api+'/auth/refresh-token')refreshes++;});
+ await a.getByText('Your session expired.',{exact:false}).waitFor({timeout:35000});assert.equal(await a.locator('[name=displayName]').inputValue(),'FR02 expiry draft');assert.equal(await a.evaluate(()=>localStorage.getItem('auth_token')),null);assert.ok(a.url().endsWith('/admin/users'));assert.equal(writes,0);assert.equal(refreshes,0);console.log('PASS real signed JWT expiration clears state and preserves draft without replay');
+ const wait=Math.max(0,(claims.exp+62)*1000-Date.now());await new Promise(r=>setTimeout(r,wait));assert.equal((await fetch(api+'/auth/me',{headers:{Authorization:'Bearer '+signed}})).status,401);
+ const c=await context.newPage();await login(c);await a.waitForTimeout(500);assert.equal(writes,0);assert.equal(refreshes,0);assert.equal(await a.locator('[name=displayName]').inputValue(),'FR02 expiry draft');console.log('PASS server rejects expired JWT after clock skew; explicit sign-in keeps draft and sends no write');
+ }finally{await browser.close()}})().catch(e=>{console.error('FAIL '+e.message);process.exitCode=1});
+
+

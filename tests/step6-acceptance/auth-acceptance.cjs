@@ -6,11 +6,12 @@ const fs = require('fs');
 const assert = require('node:assert/strict');
 const base = 'http://localhost:5002/api';
 const results = [];
-async function req(path, {method='GET', body, token, cookie, csrf=true}={}) {
+async function req(path, {method='GET', body, token, cookie, csrf=true, version}={}) {
   const headers = {};
   if(body) headers['Content-Type']='application/json';
   if(token) headers.Authorization='Bearer '+token;
   if(cookie) headers.Cookie=cookie;
+  if(version) headers['X-Account-Version']=version;
   if(csrf) headers['X-Zytonaa-Request']='1';
   const r=await fetch(base+path,{method,headers,body:body?JSON.stringify(body):undefined});
   const text=await r.text(); let data;try{data=JSON.parse(text)}catch{}
@@ -44,7 +45,7 @@ async function check(name,fn){try{await fn();results.push({name,result:'PASS'});
  await check('Logout without CSRF rejected',async()=>assert.equal((await req('/auth/logout',{method:'POST',cookie:changed.cookie,csrf:false})).status,400));
  await check('Logout succeeds and revokes JWT and refresh',async()=>{assert.equal((await req('/auth/logout',{method:'POST',cookie:changed.cookie})).status,204);assert.equal((await req('/auth/me',{token:changed.data.accessToken})).status,401);assert.equal((await req('/auth/refresh-token',{method:'POST',cookie:changed.cookie})).status,401)});
  await check('OTP endpoints remain absent',async()=>{for(const path of ['/auth/request-otp','/auth/verify-otp'])assert.equal((await req(path,{method:'POST',body:{email:'step6@example.invalid',code:'123456'}})).status,404)});
- await check('Admin password reset revokes SQL sessions',async()=>{const active=await login(next);assert.equal(active.status,200);const user=active.data.user;assert.equal((await req('/admin/users/'+user.id,{method:'PUT',token:active.data.accessToken,body:{email:user.email,username:'step6-local-admin',displayName:user.displayName,isActive:true,temporaryPassword:initial}})).status,200);assert.equal((await req('/auth/me',{token:active.data.accessToken})).status,401);assert.equal((await req('/auth/refresh-token',{method:'POST',cookie:active.cookie})).status,401)});
+ await check('Admin password reset revokes SQL sessions',async()=>{const active=await login(next);assert.equal(active.status,200);const user=active.data.user;const account=await req('/admin/users/'+user.id,{token:active.data.accessToken});assert.equal(account.status,200);assert.equal((await req('/admin/users/'+user.id,{method:'PUT',token:active.data.accessToken,version:account.data.version,body:{email:user.email,username:'step6-local-admin',displayName:user.displayName,isActive:true,temporaryPassword:initial}})).status,200);assert.equal((await req('/auth/me',{token:active.data.accessToken})).status,401);assert.equal((await req('/auth/refresh-token',{method:'POST',cookie:active.cookie})).status,401)});
  await check('Old setup JWT stays invalid after password reset',async()=>assert.equal((await req('/auth/change-initial-password',{method:'POST',token:setup.data.accessToken,body:{currentPassword:initial,newPassword:next}})).status,401));
  await check('Password reset requires setup again and recovers account',async()=>{const reset=await login(initial);assert.equal(reset.status,200);assert.equal(reset.data.requiresPasswordChange,true);assert.equal((await req('/auth/change-initial-password',{method:'POST',token:reset.data.accessToken,body:{currentPassword:initial,newPassword:next}})).status,200)});
  // Keep secrets only in child-process output consumed by DPAPI wrapper; never in results.

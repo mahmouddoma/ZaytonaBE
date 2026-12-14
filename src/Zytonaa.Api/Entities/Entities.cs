@@ -13,6 +13,7 @@ public sealed class AdminUser
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
     public DateTime? UpdatedAtUtc { get; set; }
     public DateTime? LastLoginAtUtc { get; set; }
+    public byte[] Version { get; set; } = [];
 }
 
 public sealed class OtpCode

@@ -23,7 +23,10 @@ try {
         $login = Invoke-RestMethod "$base/auth/login" -Method Post -ContentType application/json -Body $body
         if ($login.requiresPasswordChange) { throw 'Complete local initial setup before replaying Auth' }
         $reset = @{email=$login.user.email;username='step6-local-admin';displayName=$login.user.displayName;isActive=$true;temporaryPassword=$env:STEP6_INITIAL_PASSWORD} | ConvertTo-Json
-        Invoke-RestMethod "$base/admin/users/$($login.user.id)" -Method Put -ContentType application/json -Headers @{Authorization="Bearer $($login.accessToken)"} -Body $reset | Out-Null
+        $authHeaders = @{Authorization="Bearer $($login.accessToken)"}
+        $account = Invoke-RestMethod "$base/admin/users/$($login.user.id)" -Headers $authHeaders
+        $authHeaders["X-Account-Version"] = $account.version
+        Invoke-RestMethod "$base/admin/users/$($login.user.id)" -Method Put -ContentType application/json -Headers $authHeaders -Body $reset | Out-Null
     }
     if ($Suite -eq 'PostRestart') {
         $env:STEP6_BROWSER_STATE = Read-LocalSecret 'browser-state.xml'

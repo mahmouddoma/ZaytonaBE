@@ -55,7 +55,7 @@ public sealed record ContactStatusRequest(string Status);
 public sealed record MediaFileDto(Guid Id, string Url, string OriginalFileName, string MimeType, long SizeBytes, string Kind);
 public sealed record DashboardOverviewDto(int CategoriesCount, int ProductsCount, int NewsCount, int PdfsCount, int ContactMessagesCount, int NewContactMessagesCount, int LiveEditsCount, int TranslationsCount, DateTime GeneratedAtUtc);
 
-public sealed record AdminUserManagementDto(Guid Id, string Email, string DisplayName, string RoleName, bool IsActive, DateTime CreatedAtUtc, DateTime? UpdatedAtUtc, DateTime? LastLoginAtUtc, string? Username);
+public sealed record AdminUserManagementDto(Guid Id, string Email, string DisplayName, string RoleName, bool IsActive, DateTime CreatedAtUtc, DateTime? UpdatedAtUtc, DateTime? LastLoginAtUtc, string? Username, byte[] Version);
 public sealed record AdminUserUpsertRequest(string Email, string DisplayName, bool IsActive, string? TemporaryPassword = null, string? Username = null);
 public sealed record PasswordLoginRequest(string Username, string Password);
 public sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);

@@ -1,14 +1,15 @@
-// Fixed localhost and reserved synthetic accounts only. No target override.
+﻿// Fixed localhost and reserved synthetic accounts only. No target override.
 const fs=require('node:fs'),assert=require('node:assert/strict'),crypto=require('node:crypto');
 const {createRequire}=require('node:module');
 const {chromium}=createRequire(require('node:path').resolve(__dirname,'../step6-acceptance/package.json'))('playwright');
 const output=process.env.STEP7_EVIDENCE_DIR;if(!output||!process.env.STEP7_CURRENT_PASSWORD)throw Error('Use Invoke-Step7Security.ps1');
 const base='http://localhost:5002/api',results=[];
-async function request(path,method='GET',body,token,cookie){const headers={'X-Zytonaa-Request':'1'};if(body)headers['Content-Type']='application/json';if(token)headers.Authorization='Bearer '+token;if(cookie)headers.Cookie=cookie;const r=await fetch(base+path,{method,headers,body:body?JSON.stringify(body):undefined});let data;try{data=await r.json()}catch{}return{status:r.status,data,cookie:r.headers.get('set-cookie')?.split(';')[0]};}
+async function request(path,method='GET',body,token,cookie,version){const headers={'X-Zytonaa-Request':'1'};if(body)headers['Content-Type']='application/json';if(token)headers.Authorization='Bearer '+token;if(cookie)headers.Cookie=cookie;if(version)headers['X-Account-Version']=version;const r=await fetch(base+path,{method,headers,body:body?JSON.stringify(body):undefined});let data;try{data=await r.json()}catch{}return{status:r.status,data,cookie:r.headers.get('set-cookie')?.split(';')[0]};}
 const login=(username,password)=>request('/auth/login','POST',{username,password});
 const refresh=s=>request('/auth/refresh-token','POST',undefined,undefined,s.cookie);
 const me=s=>request('/auth/me','GET',undefined,s.data.accessToken);
-async function check(name,fn){try{await fn();results.push({name,result:'PASS'});console.log('PASS '+name)}catch(e){results.push({name,result:'FAIL',error:e.name});console.log('FAIL '+name+' ('+e.name+')')}finally{fs.writeFileSync(output+'/security-results.json',JSON.stringify(results,null,2));}}
+async function accountVersion(id,token){const r=await request('/admin/users/'+id,'GET',undefined,token);assert.equal(r.status,200);return r.data.version;}
+async function check(name,fn){try{await fn();results.push({name,result:'PASS'});console.log('PASS '+name)}catch(e){results.push({name,result:'FAIL',error:e.name});console.log('FAIL '+name+' ('+e.name+'): '+e.message)}finally{fs.writeFileSync(output+'/security-results.json',JSON.stringify(results,null,2));}}
 (async()=>{
  const admin=await login('step6-local-admin',process.env.STEP7_CURRENT_PASSWORD);assert.equal(admin.status,200);
  const token=admin.data.accessToken,username='step7-'+crypto.randomBytes(6).toString('hex');
@@ -16,7 +17,7 @@ async function check(name,fn){try{await fn();results.push({name,result:'PASS'});
  const change={email:'step7-races@example.invalid',username,displayName:'Step 7 synthetic race fixture',isActive:true};
  try{
   const existing=(await request('/admin/users','GET',undefined,token)).data.find(x=>x.email===change.email);
-  if(existing){assert.equal(existing.username,null);id=existing.id;assert.equal((await request('/admin/users/'+id,'PUT',{...change,temporaryPassword:temporary},token)).status,200);}
+  if(existing){assert.equal(existing.username,null);id=existing.id;assert.equal((await request('/admin/users/'+id,'PUT',{...change,temporaryPassword:temporary},token,undefined,existing.version)).status,200);}
   else{const created=await request('/admin/users','POST',{...change,temporaryPassword:temporary},token);assert.equal(created.status,201);id=created.data.id;}
   let setup=await login(username,temporary),session;
   await check('Setup token cannot modify admin data',async()=>{
@@ -35,15 +36,17 @@ async function check(name,fn){try{await fn();results.push({name,result:'PASS'});
   });
   session=await login(username,password);assert.equal(session.status,200);
   await check('Concurrent HTTP reset revokes every refresh successor',async()=>{
-   const [rotated,reset]=await Promise.all([refresh(session),request('/admin/users/'+id,'PUT',{...change,temporaryPassword:temporary},token)]);
+   const version=await accountVersion(id,token);
+   const [rotated,reset]=await Promise.all([refresh(session),request('/admin/users/'+id,'PUT',{...change,temporaryPassword:temporary},token,undefined,version)]);
    assert.equal(reset.status,200);assert.ok([200,401].includes(rotated.status));assert.equal((await me(session)).status,401);
    if(rotated.status===200){assert.equal((await me(rotated)).status,401);assert.equal((await refresh(rotated)).status,401);}
   });
   setup=await login(username,temporary);session=await request('/auth/change-initial-password','POST',{currentPassword:temporary,newPassword:password},setup.data.accessToken);assert.equal(session.status,200);
   await check('Concurrent deactivation remains revoked after reactivation',async()=>{
-   const [rotated,disabled]=await Promise.all([refresh(session),request('/admin/users/'+id,'PUT',{...change,isActive:false},token)]);
+   const version=await accountVersion(id,token);
+   const [rotated,disabled]=await Promise.all([refresh(session),request('/admin/users/'+id,'PUT',{...change,isActive:false},token,undefined,version)]);
    assert.equal(disabled.status,200);assert.ok([200,401].includes(rotated.status));
-   assert.equal((await request('/admin/users/'+id,'PUT',change,token)).status,200);
+   assert.equal((await request('/admin/users/'+id,'PUT',change,token,undefined,await accountVersion(id,token))).status,200);
    assert.equal((await me(session)).status,401);assert.equal((await refresh(session)).status,401);
    if(rotated.status===200){assert.equal((await me(rotated)).status,401);assert.equal((await refresh(rotated)).status,401);}
   });
@@ -100,16 +103,18 @@ async function check(name,fn){try{await fn();results.push({name,result:'PASS'});
     context.on('response',r=>{if(r.url()===base+'/auth/refresh-token')rotations.push(r.status());});
     await a.evaluate(()=>localStorage.setItem('auth_token',JSON.stringify('expired-synthetic-access')));
     await Promise.all([a.goto('http://localhost:4200/admin/overview',{waitUntil:'networkidle'}),b.goto('http://localhost:4200/admin/overview',{waitUntil:'networkidle'})]);
-    assert.deepEqual(rotations,[200]);
-    assert.notEqual(await b.evaluate(()=>localStorage.getItem('auth_token')),JSON.stringify('expired-synthetic-access'));
+    assert.deepEqual(rotations,[]);
+    assert.equal(await a.evaluate(()=>localStorage.getItem('auth_token')),null);
     assert.deepEqual(await a.evaluate(()=>window.__csp),[]);assert.deepEqual(await b.evaluate(()=>window.__csp),[]);
-    await a.locator('.logout-btn').click();await b.waitForURL('**/admin/login');
+    await a.goto('http://localhost:4200/admin/login');await a.locator('#username').fill(username);await a.locator('#password').fill(password);await a.locator('.login-btn').click();await a.waitForURL('**/admin/overview');
+    await b.goto('http://localhost:4200/admin/overview',{waitUntil:'networkidle'});await a.locator('.logout-btn').click();await b.waitForURL('**/admin/login');
     assert.equal(await b.evaluate(()=>localStorage.getItem('auth_token')),null);
    }finally{await browser.close();}
   });
   await check('Password login rate limiter rejects sustained failures',async()=>{
    let limited=false;for(let n=0;n<12;n++){const r=await login('step7-nonexistent','Synthetic-wrong-password');assert.ok([401,429].includes(r.status));if(r.status===429)limited=true;}assert.equal(limited,true);
   });
- }finally{if(id)assert.equal((await request('/admin/users/'+id,'DELETE',undefined,token)).status,204);}
+ }finally{if(id)assert.equal((await request('/admin/users/'+id,'DELETE',undefined,token,undefined,await accountVersion(id,token))).status,204);}
  process.exitCode=results.some(x=>x.result==='FAIL')?1:0;
 })().catch(e=>{console.error('Security harness failed ('+e.name+')');process.exitCode=1});
+

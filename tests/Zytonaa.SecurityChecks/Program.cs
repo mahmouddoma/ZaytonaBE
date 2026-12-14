@@ -70,6 +70,7 @@ var expectedMigrations = new[]
     "20261205000000_AddAdminPasswords",
     "20261205010000_AddInstagramUrl",
     "20261212144122_Step8BProductOrdering",
+    "20261214150347_AdminUserRowVersion",
 };
 Check(db.Database.GetMigrations().SequenceEqual(expectedMigrations, StringComparer.Ordinal), "exact ordered EF migrations discovered (offline)");
 var sql = db.GetService<IMigrator>().GenerateScript(options: MigrationsSqlGenerationOptions.Idempotent);

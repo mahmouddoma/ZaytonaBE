@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
@@ -32,6 +33,11 @@ public class AdminLifecycleSqlTests
         return controller;
     }
     private static AdminUserUpsertRequest Request(AdminUser u, bool active) => new(u.Email, u.DisplayName, active, Username: u.Username);
+    private static async Task SetVersion(AdminUsersController c, ZytonaaDbContext db, Guid id)
+    {
+        var version = await db.AdminUsers.AsNoTracking().Where(x => x.Id == id).Select(x => x.Version).SingleAsync();
+        c.Request.Headers["X-Account-Version"] = Convert.ToBase64String(version);
+    }
     private static async Task Seed(Database d, params AdminUser[] users) { await using var db = d.Open(); db.AdminUsers.AddRange(users); await db.SaveChangesAsync(); }
 
     [Theory]
@@ -42,7 +48,7 @@ public class AdminLifecycleSqlTests
         await using var d = new Database(); await d.Initialize(); var user = User(); await Seed(d, user);
         await using var db = d.Open(); var c = Controller(db, user);
         if (self) c.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()) }, "test"));
-        var result = await c.Update(user.Id, Request(user, false), default);
+        await SetVersion(c, db, user.Id); var result = await c.Update(user.Id, Request(user, false), default);
         Assert.IsType<BadRequestObjectResult>(result.Result);
         await using var verify = d.Open(); Assert.True((await verify.AdminUsers.SingleAsync()).IsActive);
     }
@@ -51,7 +57,7 @@ public class AdminLifecycleSqlTests
     public async Task LastActiveCannotBeDeleted()
     {
         await using var d = new Database(); await d.Initialize(); var user = User(); await Seed(d, user);
-        await using var db = d.Open(); Assert.IsType<BadRequestObjectResult>(await Controller(db, user).Delete(user.Id, default));
+        await using var db = d.Open(); var c = Controller(db, user); await SetVersion(c, db, user.Id); Assert.IsType<BadRequestObjectResult>(await c.Delete(user.Id, default));
     }
 
     [Theory]
@@ -61,6 +67,7 @@ public class AdminLifecycleSqlTests
     {
         await using var d = new Database(); await d.Initialize(); var a = User(); var b = User(); await Seed(d, a, b);
         await using var db = d.Open(); var c = Controller(db, a, b);
+        await SetVersion(c, db, a.Id);
         if (delete) Assert.IsType<NoContentResult>(await c.Delete(a.Id, default));
         else Assert.IsType<OkObjectResult>((await c.Update(a.Id, Request(a, false), default)).Result);
         await using var verify = d.Open(); Assert.Equal(1, await verify.AdminUsers.CountAsync(x => x.IsActive));
@@ -78,7 +85,7 @@ public class AdminLifecycleSqlTests
             var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             async Task Run(AdminUser target, bool delete)
             {
-                await using var db = d.Open(); var c = Controller(db, a, b); await start.Task;
+                await using var db = d.Open(); var c = Controller(db, a, b); await SetVersion(c, db, target.Id); await start.Task;
                 if (delete) await c.Delete(target.Id, default); else await c.Update(target.Id, Request(target, false), default);
             }
             var first = Run(a, deleteA); var second = Run(b, deleteB); start.SetResult();
@@ -92,8 +99,8 @@ public class AdminLifecycleSqlTests
     {
         await using var d = new Database(); await d.Initialize(); var a = User(); var b = User(); await Seed(d, a, b);
         await using (var setup = d.Open()) { setup.RefreshTokens.AddRange(new RefreshToken { AdminUserId = a.Id, TokenHash = Guid.NewGuid().ToString(), ExpiresAtUtc = DateTime.UtcNow.AddDays(1) }, new RefreshToken { AdminUserId = b.Id, TokenHash = Guid.NewGuid().ToString(), ExpiresAtUtc = DateTime.UtcNow.AddDays(1) }); await setup.SaveChangesAsync(); }
-        await using (var db = d.Open()) Assert.IsType<OkObjectResult>((await Controller(db, a, b).Update(a.Id, Request(a, false), default)).Result);
-        await using (var db = d.Open()) Assert.IsType<BadRequestObjectResult>((await Controller(db, a, b).Update(b.Id, Request(b, false), default)).Result);
+        await using (var db = d.Open()) { var c = Controller(db, a, b); await SetVersion(c, db, a.Id); Assert.IsType<OkObjectResult>((await c.Update(a.Id, Request(a, false), default)).Result); }
+        await using (var db = d.Open()) { var c = Controller(db, a, b); await SetVersion(c, db, b.Id); Assert.IsType<BadRequestObjectResult>((await c.Update(b.Id, Request(b, false), default)).Result); }
         await using var verify = d.Open(); Assert.NotNull((await verify.RefreshTokens.SingleAsync(x => x.AdminUserId == a.Id)).RevokedAtUtc); Assert.Null((await verify.RefreshTokens.SingleAsync(x => x.AdminUserId == b.Id)).RevokedAtUtc);
     }
 
@@ -101,8 +108,8 @@ public class AdminLifecycleSqlTests
     public async Task InactiveAccountCanBeEditedAndDeleted()
     {
         await using var d = new Database(); await d.Initialize(); var active = User(); var inactive = User(); inactive.IsActive = false; await Seed(d, active, inactive);
-        await using (var db = d.Open()) Assert.IsType<OkObjectResult>((await Controller(db, active, inactive).Update(inactive.Id, Request(inactive, false), default)).Result);
-        await using (var db = d.Open()) Assert.IsType<NoContentResult>(await Controller(db, active, inactive).Delete(inactive.Id, default));
+        await using (var db = d.Open()) { var c = Controller(db, active, inactive); await SetVersion(c, db, inactive.Id); Assert.IsType<OkObjectResult>((await c.Update(inactive.Id, Request(inactive, false), default)).Result); }
+        await using (var db = d.Open()) { var c = Controller(db, active, inactive); await SetVersion(c, db, inactive.Id); Assert.IsType<NoContentResult>(await c.Delete(inactive.Id, default)); }
         await using var verify = d.Open(); Assert.True((await verify.AdminUsers.SingleAsync()).IsActive);
     }
 
@@ -133,6 +140,57 @@ public class AdminLifecycleSqlTests
     }
 
     [Fact]
+    public async Task StaleWritesAndDeleteAreRejectedWithoutSessionOrPasswordChanges()
+    {
+        await using var d = new Database(); await d.Initialize(); var a = User(); var b = User(); await Seed(d, a, b);
+        await using (var setup = d.Open()) { setup.RefreshTokens.Add(new RefreshToken { AdminUserId = a.Id, TokenHash = Guid.NewGuid().ToString(), ExpiresAtUtc = DateTime.UtcNow.AddDays(1) }); await setup.SaveChangesAsync(); }
+        await using var first = d.Open(); await using var second = d.Open();
+        var c1 = Controller(first, a, b); var c2 = Controller(second, a, b);
+        await SetVersion(c1, first, a.Id); await SetVersion(c2, second, a.Id);
+        Assert.IsType<OkObjectResult>((await c1.Update(a.Id, Request(a, false), default)).Result);
+        var stale = Request(a, true) with { TemporaryPassword = "SyntheticPassword123!" };
+        Assert.IsType<ConflictObjectResult>((await c2.Update(a.Id, stale, default)).Result);
+        Assert.IsType<ConflictObjectResult>(await c2.Delete(a.Id, default));
+        await using var verify = d.Open(); var actual = await verify.AdminUsers.SingleAsync(x => x.Id == a.Id);
+        Assert.False(actual.IsActive); Assert.Null(actual.PasswordHash); Assert.NotNull((await verify.RefreshTokens.SingleAsync()).RevokedAtUtc);
+    }
+
+    [Fact]
+    public async Task SimultaneousWritesWithSameVersionHaveOneWinner()
+    {
+        await using var d = new Database(); await d.Initialize(); var a = User(); var b = User(); await Seed(d, a, b);
+        await using var db1 = d.Open(); await using var db2 = d.Open(); var c1 = Controller(db1, a, b); var c2 = Controller(db2, a, b);
+        await SetVersion(c1, db1, a.Id); await SetVersion(c2, db2, a.Id);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task<IActionResult?> Run(AdminUsersController c, string name) { await gate.Task; return (await c.Update(a.Id, Request(a, true) with { DisplayName = name }, default)).Result; }
+        var first = Run(c1, "first"); var second = Run(c2, "second"); gate.SetResult(); var results = await Task.WhenAll(first, second);
+        Assert.Single(results.OfType<OkObjectResult>()); Assert.Single(results.OfType<ConflictObjectResult>());
+    }
+
+    [Fact]
+    public async Task RowVersionMigrationUpgradesExistingDatabase()
+    {
+        await using var d = new Database();
+        await using (var db = d.Open())
+        {
+            var migrator = db.Database.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>();
+            await migrator.MigrateAsync("20261212144122_Step8BProductOrdering");
+            await db.Database.ExecuteSqlRawAsync("INSERT INTO AdminUsers (Id, Email, DisplayName, RoleName, IsActive, CreatedAtUtc, MustChangePassword) VALUES (NEWID(), 'migration@example.invalid', 'Migration', 'Admin', 1, SYSUTCDATETIME(), 1)");
+            await migrator.MigrateAsync();
+            Assert.Equal(8, (await db.AdminUsers.SingleAsync()).Version.Length);
+        }
+    }
+
+    [Fact]
+    public async Task MissingVersionFailsClosed()
+    {
+        await using var d = new Database(); await d.Initialize(); var a = User(); await Seed(d, a);
+        await using var db = d.Open(); var c = Controller(db, a);
+        Assert.Equal(428, Assert.IsType<ObjectResult>((await c.Update(a.Id, Request(a, false), default)).Result).StatusCode);
+        Assert.Equal(428, Assert.IsType<ObjectResult>(await c.Delete(a.Id, default)).StatusCode);
+    }
+
+    [Fact]
     public async Task FailedSessionWriteRollsBackDeactivation()
     {
         await using var d = new Database(); await d.Initialize(); var a = User(); var b = User(); await Seed(d, a, b);
@@ -141,7 +199,7 @@ public class AdminLifecycleSqlTests
             setup.RefreshTokens.Add(new RefreshToken { AdminUserId = a.Id, TokenHash = Guid.NewGuid().ToString(), ExpiresAtUtc = DateTime.UtcNow.AddDays(1) }); await setup.SaveChangesAsync();
             await setup.Database.ExecuteSqlRawAsync("CREATE TRIGGER R1FailSession ON RefreshTokens AFTER UPDATE AS THROW 51001, 'Synthetic failure', 1;");
         }
-        await using (var db = d.Open()) await Assert.ThrowsAnyAsync<Exception>(() => Controller(db, a, b).Update(a.Id, Request(a, false), default));
+        await using (var db = d.Open()) { var c = Controller(db, a, b); await SetVersion(c, db, a.Id); await Assert.ThrowsAnyAsync<Exception>(() => c.Update(a.Id, Request(a, false), default)); }
         await using var verify = d.Open(); Assert.True((await verify.AdminUsers.SingleAsync(x => x.Id == a.Id)).IsActive); Assert.Null((await verify.RefreshTokens.SingleAsync()).RevokedAtUtc);
     }
 }
