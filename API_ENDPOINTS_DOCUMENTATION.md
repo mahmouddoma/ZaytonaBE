@@ -4,18 +4,22 @@ Reviewed against local source on 2026-12-10. Local base: `http://localhost:5002/
 
 ## Authentication
 
-Only username/password login is supported. OTP request/verification routes return 404.
+Login uses username/password. OTP is restricted to password recovery for the active primary administrator configured by `Admin:InitialEmail`; legacy OTP login routes remain unavailable.
 
 | Method | Route | Request and behavior |
 | --- | --- | --- |
 | POST | `/api/auth/login` | JSON `{ username,password }`; normalized username. Invalid credentials: 401. Limit: ten requests per IP per ten minutes, then 429. |
 | POST | `/api/auth/change-initial-password` | Restricted Bearer setup token and JSON `{ currentPassword,newPassword }`. |
 | POST | `/api/auth/change-password` | Normal admin Bearer and same JSON. Revokes prior sessions and returns replacement. |
+| POST | `/api/auth/request-password-recovery` | JSON `{ email }`. Generic response; sends a five-minute OTP only to the primary account when SMTP is configured. |
+| POST | `/api/auth/recover-password` | JSON `{ email,code,newPassword }`. Consumes the code, changes the password, revokes existing sessions and returns 204; no login session is issued. |
 | POST | `/api/auth/refresh-token` | HttpOnly cookie, `X-Zytonaa-Request: 1`, credentials enabled; body ignored. Rotates cookie/session. |
 | GET | `/api/auth/me` | Normal admin Bearer; current account DTO. |
 | POST | `/api/auth/logout` | Refresh cookie plus CSRF header; 204 and cookie deletion. Missing header: 400. |
 
 Setup response: `{ requiresPasswordChange:true,accessToken }`. Setup token: five minutes, `scope=change_password`, password authentication method and password-version hash, without admin role/permissions. It cannot authorize admin policies or survive password reset. No refresh cookie is issued.
+
+Only the primary admin can manage accounts and reset another admin's temporary password. Account management cannot disable, delete, change the email of, or reset the primary admin. The OTP permits five failed attempts and is subject to request limits. SMTP must be configured in the deployment environment.
 
 Normal response: `{ accessToken,expiresInSeconds,user,requiresPasswordChange:false }`. User: `id,email,displayName,roleName,permissions`. New passwords must differ and contain 12–128 characters. No raw refresh token is returned in JSON. Cookie: `zytonaa_refresh`, HttpOnly, SameSite=Strict, Path=/api/auth, Secure outside Development. Defaults: access 15 minutes, refresh 14 days, JWT clock skew one minute. Server stores refresh hashes only.
 

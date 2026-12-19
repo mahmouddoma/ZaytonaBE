@@ -1,5 +1,7 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -16,9 +18,74 @@ namespace Zytonaa.Api.Controllers;
 
 [ApiController]
 [Route("api/auth")]
-public sealed class AuthController(IAuthService authService, ITokenService tokens, IPasswordHasher<AdminUser> hasher, ZytonaaDbContext db, IWebHostEnvironment environment, IConfiguration configuration, SymmetricSecurityKey signingKey) : ControllerBase
+public sealed class AuthController(IAuthService authService, ITokenService tokens, IPasswordHasher<AdminUser> hasher, ZytonaaDbContext db, IWebHostEnvironment environment, IConfiguration configuration, SymmetricSecurityKey signingKey, IEmailSender emailSender) : ControllerBase
 {
     private const string RefreshCookie = "zytonaa_refresh";
+    private const string RecoveryPurpose = "PrimaryPasswordRecovery";
+
+    [HttpPost("request-password-recovery")]
+    [EnableRateLimiting("otp-verification")]
+    public async Task<IActionResult> RequestPasswordRecovery(RequestOtpRequest request, CancellationToken cancellationToken)
+    {
+        var email = AdminAccess.NormalizeEmail(request.Email ?? "");
+        var primary = string.IsNullOrWhiteSpace(configuration["Admin:InitialEmail"]) ? "" : AdminAccess.NormalizeEmail(configuration["Admin:InitialEmail"]!);
+        if (string.IsNullOrEmpty(primary) || email != primary) return Ok();
+        var id = await db.AdminUsers.AsNoTracking().Where(x => x.Email == primary && x.IsActive && x.RoleName == "Admin").Select(x => (Guid?)x.Id).FirstOrDefaultAsync(cancellationToken);
+        if (id is null || !AdminAccess.IsAllowedEmail(configuration, primary)) return Ok();
+        await using var transaction = await AccountSessionLock.AcquireAsync(db, id.Value, cancellationToken);
+        var now = DateTime.UtcNow;
+        if (await db.OtpCodes.CountAsync(x => x.Email == primary && x.Purpose == RecoveryPurpose && x.CreatedAtUtc >= now.AddMinutes(-10), cancellationToken) >= 3) return Ok();
+        var existing = await db.OtpCodes.Where(x => x.Email == primary && x.Purpose == RecoveryPurpose && x.ConsumedAtUtc == null).ToListAsync(cancellationToken);
+        foreach (var otp in existing) otp.ConsumedAtUtc = now;
+        var code = RandomNumberGenerator.GetInt32(1_000_000).ToString("D6");
+        db.OtpCodes.Add(new OtpCode { Email = primary, Purpose = RecoveryPurpose, CodeHash = RecoveryHash(primary, code), CreatedAtUtc = now, ExpiresAtUtc = now.AddMinutes(5), IpAddress = HttpContext.Connection.RemoteIpAddress?.ToString() });
+        await db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            if (!await emailSender.SendOtpAsync(primary, code, cancellationToken)) return Ok();
+        }
+        catch (InvalidOperationException) { return Ok(); }
+        await transaction.CommitAsync(cancellationToken);
+        return Ok();
+    }
+
+    [HttpPost("recover-password")]
+    [EnableRateLimiting("otp-verification")]
+    public async Task<IActionResult> RecoverPassword(RecoverPasswordRequest request, CancellationToken cancellationToken)
+    {
+        var email = AdminAccess.NormalizeEmail(request.Email ?? "");
+        var primary = string.IsNullOrWhiteSpace(configuration["Admin:InitialEmail"]) ? "" : AdminAccess.NormalizeEmail(configuration["Admin:InitialEmail"]!);
+        if (string.IsNullOrEmpty(primary) || email != primary || !AdminAccess.IsAllowedEmail(configuration, primary)) return Unauthorized();
+        if (string.IsNullOrWhiteSpace(request.NewPassword) || request.NewPassword.Length < 12 || request.NewPassword.Length > 128) return BadRequest();
+        var id = await db.AdminUsers.AsNoTracking().Where(x => x.Email == primary && x.IsActive && x.RoleName == "Admin").Select(x => (Guid?)x.Id).FirstOrDefaultAsync(cancellationToken);
+        if (id is null) return Unauthorized();
+        await using var transaction = await AccountSessionLock.AcquireAsync(db, id.Value, cancellationToken);
+        var user = await db.AdminUsers.FirstOrDefaultAsync(x => x.Id == id && x.Email == primary && x.IsActive && x.RoleName == "Admin", cancellationToken);
+        var now = DateTime.UtcNow;
+        var otp = await db.OtpCodes.Where(x => x.Email == primary && x.Purpose == RecoveryPurpose && x.ConsumedAtUtc == null && x.ExpiresAtUtc > now).OrderByDescending(x => x.CreatedAtUtc).FirstOrDefaultAsync(cancellationToken);
+        if (user is null || otp is null || otp.Attempts >= otp.MaxAttempts) return Unauthorized();
+        otp.Attempts++;
+        var supplied = RecoveryHash(primary, request.Code ?? "");
+        if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(otp.CodeHash), Encoding.UTF8.GetBytes(supplied)))
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return Unauthorized();
+        }
+        otp.ConsumedAtUtc = now;
+        user.PasswordHash = hasher.HashPassword(user, request.NewPassword);
+        user.MustChangePassword = false;
+        foreach (var session in await db.RefreshTokens.Where(x => x.AdminUserId == id && x.RevokedAtUtc == null).ToListAsync(cancellationToken)) session.RevokedAtUtc = now;
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return NoContent();
+    }
+
+    private string RecoveryHash(string email, string code)
+    {
+        using var hmac = new HMACSHA256(signingKey.Key);
+        return Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes($"{RecoveryPurpose}:{email}:{code}")));
+    }
 
     [HttpPost("login")]
     [EnableRateLimiting("password-login")]
@@ -61,6 +128,7 @@ public sealed class AuthController(IAuthService authService, ITokenService token
             return BadRequest(new { message = "The new password must be different and contain 12 to 128 characters." });
         user.PasswordHash = hasher.HashPassword(user, request.NewPassword);
         user.MustChangePassword = false;
+        foreach (var otp in await db.OtpCodes.Where(x => x.Email == user.Email && x.Purpose == RecoveryPurpose && x.ConsumedAtUtc == null).ToListAsync(cancellationToken)) otp.ConsumedAtUtc = DateTime.UtcNow;
         foreach (var old in await db.RefreshTokens.Where(x => x.AdminUserId == id && x.RevokedAtUtc == null).ToListAsync(cancellationToken)) old.RevokedAtUtc = DateTime.UtcNow;
         await db.SaveChangesAsync(cancellationToken);
         var result = await CreateSession(user, cancellationToken);
@@ -90,6 +158,7 @@ public sealed class AuthController(IAuthService authService, ITokenService token
         if (string.IsNullOrWhiteSpace(request.NewPassword) || request.NewPassword.Length < 12 || request.NewPassword.Length > 128 || request.NewPassword == request.CurrentPassword)
             return BadRequest(new { message = "The new password must be different and contain 12 to 128 characters." });
         user.PasswordHash = hasher.HashPassword(user, request.NewPassword);
+        foreach (var otp in await db.OtpCodes.Where(x => x.Email == user.Email && x.Purpose == RecoveryPurpose && x.ConsumedAtUtc == null).ToListAsync(cancellationToken)) otp.ConsumedAtUtc = DateTime.UtcNow;
         foreach (var old in await db.RefreshTokens.Where(x => x.AdminUserId == id && x.RevokedAtUtc == null).ToListAsync(cancellationToken)) old.RevokedAtUtc = DateTime.UtcNow;
         await db.SaveChangesAsync(cancellationToken);
         var result = await CreateSession(user, cancellationToken);

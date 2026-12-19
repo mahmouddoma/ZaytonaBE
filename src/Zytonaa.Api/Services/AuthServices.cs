@@ -44,8 +44,8 @@ public sealed class SmtpEmailSender(IConfiguration configuration, ILogger<SmtpEm
         using var message = new MailMessage
         {
             From = new MailAddress(from, fromName),
-            Subject = "Zytonaa admin login code",
-            Body = $"Your Zytonaa login code is {code}. It expires in 5 minutes.",
+            Subject = "Zytonaa password recovery code",
+            Body = $"Your Zytonaa password recovery code is {code}. It expires in 5 minutes. If you did not request it, ignore this message.",
             IsBodyHtml = false
         };
         message.To.Add(email);

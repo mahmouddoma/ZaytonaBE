@@ -1,6 +1,6 @@
 # Zytonaa Backend
 
-ASP.NET Core 10 API with EF Core 10, SQL Server, username/password authentication, JWT access tokens and rotating HttpOnly refresh cookies. Supports Arabic/English content, multipart uploads and Live Editor. Legacy OTP services remain in source but no OTP HTTP routes are exposed.
+ASP.NET Core 10 API with EF Core 10, SQL Server, username/password authentication, JWT access tokens and rotating HttpOnly refresh cookies. Supports Arabic/English content, multipart uploads and Live Editor. Password recovery by emailed OTP is restricted to the primary admin configured by `Admin:InitialEmail`; configure SMTP to deliver codes. Legacy OTP login routes remain unavailable.
 
 ## Local configuration
 

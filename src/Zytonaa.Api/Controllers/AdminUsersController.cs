@@ -19,6 +19,7 @@ public sealed class AdminUsersController(ZytonaaDbContext db, IConfiguration con
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<AdminUserManagementDto>>> Get(CancellationToken cancellationToken)
     {
+        var primary = string.IsNullOrWhiteSpace(configuration["Admin:InitialEmail"]) ? "" : AdminAccess.NormalizeEmail(configuration["Admin:InitialEmail"]!);
         var users = await db.AdminUsers
             .AsNoTracking()
             .OrderByDescending(x => x.IsActive)
@@ -33,7 +34,8 @@ public sealed class AdminUsersController(ZytonaaDbContext db, IConfiguration con
                 x.UpdatedAtUtc,
                 x.LastLoginAtUtc,
                 x.Username,
-                x.Version))
+                x.Version,
+                primary != "" && x.Email == primary))
             .ToListAsync(cancellationToken);
 
         return Ok(users);
@@ -51,6 +53,7 @@ public sealed class AdminUsersController(ZytonaaDbContext db, IConfiguration con
     [HttpPost]
     public async Task<ActionResult<AdminUserManagementDto>> Create(AdminUserUpsertRequest request, CancellationToken cancellationToken)
     {
+        if (!IsPrimaryActor()) return Forbid();
         var email = NormalizeEmail(request.Email);
         EnsureAllowedAdminEmail(email);
         var displayName = Required(request.DisplayName, "DisplayName");
@@ -83,12 +86,16 @@ public sealed class AdminUsersController(ZytonaaDbContext db, IConfiguration con
     [HttpPut("{id:guid}")]
     public async Task<ActionResult<AdminUserManagementDto>> Update(Guid id, AdminUserUpsertRequest request, CancellationToken cancellationToken)
     {
+        if (!IsPrimaryActor()) return Forbid();
         var expected = Request.Headers["X-Account-Version"].ToString();
         if (string.IsNullOrWhiteSpace(expected)) return StatusCode(428, new { code = "account_version_required" });
         await using var transaction = await AccountSessionLock.AcquireManagementAsync(db, id, cancellationToken);
         var user = await db.AdminUsers.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (user is null) return NotFound();
         if (expected != Convert.ToBase64String(user.Version)) return Conflict(new { code = "account_version_conflict" });
+
+        if (IsPrimary(user.Email) && (!request.IsActive || NormalizeEmail(request.Email) != user.Email || !string.IsNullOrEmpty(request.TemporaryPassword)))
+            return BadRequest(new { message = "The primary administrator cannot be disabled, reset or have its email changed here." });
 
         if (user.IsActive && !request.IsActive && await db.AdminUsers.CountAsync(x => x.IsActive, cancellationToken) <= 1)
             return BadRequest("At least one active admin must remain.");
@@ -131,6 +138,7 @@ public sealed class AdminUsersController(ZytonaaDbContext db, IConfiguration con
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
     {
+        if (!IsPrimaryActor()) return Forbid();
         var currentUserId = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (Guid.TryParse(currentUserId, out var currentId) && currentId == id)
         {
@@ -142,6 +150,7 @@ public sealed class AdminUsersController(ZytonaaDbContext db, IConfiguration con
         await using var transaction = await AccountSessionLock.AcquireManagementAsync(db, id, cancellationToken);
         var user = await db.AdminUsers.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (user is null) return NotFound();
+        if (IsPrimary(user.Email)) return BadRequest(new { message = "The primary administrator cannot be deleted." });
         if (expected != Convert.ToBase64String(user.Version)) return Conflict(new { code = "account_version_conflict" });
 
         if (user.IsActive && await db.AdminUsers.CountAsync(x => x.IsActive, cancellationToken) <= 1)
@@ -156,7 +165,7 @@ public sealed class AdminUsersController(ZytonaaDbContext db, IConfiguration con
         return NoContent();
     }
 
-    private static AdminUserManagementDto ToDto(AdminUser user) => new(
+    private AdminUserManagementDto ToDto(AdminUser user) => new(
         user.Id,
         user.Email,
         user.DisplayName,
@@ -166,7 +175,13 @@ public sealed class AdminUsersController(ZytonaaDbContext db, IConfiguration con
         user.UpdatedAtUtc,
         user.LastLoginAtUtc,
         user.Username,
-        user.Version);
+        user.Version,
+        IsPrimary(user.Email));
+
+    private bool IsPrimary(string? email) => !string.IsNullOrWhiteSpace(configuration["Admin:InitialEmail"]) &&
+        string.Equals(AdminAccess.NormalizeEmail(configuration["Admin:InitialEmail"]!), email, StringComparison.OrdinalIgnoreCase);
+
+    private bool IsPrimaryActor() => IsPrimary(User.FindFirstValue(ClaimTypes.Email));
 
     private static string NormalizeUsername(string? value)
     {
